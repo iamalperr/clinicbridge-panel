@@ -11,6 +11,8 @@ describe("public sitemap", () => {
       "https://clinicbridge-ai.com/sss",
       "https://clinicbridge-ai.com/en/sss",
       "https://clinicbridge-ai.com/klinikler-icin-yapay-zeka-asistani",
+      "https://clinicbridge-ai.com/dis-klinigi-yapay-zeka-asistani",
+      "https://clinicbridge-ai.com/sac-ekimi-klinigi-yapay-zeka-asistani",
       "https://clinicbridge-ai.com/hakkimizda",
       "https://clinicbridge-ai.com/fiyatlandirma",
       "https://clinicbridge-ai.com/kurulum-rehberi",

@@ -83,6 +83,12 @@ function ClinicAssistantContent() {
               </p>
             </article>
           </div>
+          <p>
+            Branşınıza özel sayfalar:{" "}
+            <Link href="/dis-klinigi-yapay-zeka-asistani">Diş kliniği yapay zekâ asistanı</Link>
+            {" · "}
+            <Link href="/sac-ekimi-klinigi-yapay-zeka-asistani">Saç ekimi kliniği yapay zekâ asistanı</Link>
+          </p>
         </div>
       </section>
     </>
