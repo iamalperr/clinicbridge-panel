@@ -7,6 +7,7 @@ import { stripUndefinedDeep } from "@/lib/firestore/stripUndefined";
 import { normalizeTimestampIso } from "@/lib/datetime/normalizeTimestamp";
 import type { AgentTurnResult, AppointmentData, AppointmentState } from "./types";
 import { safeErrorMeta } from "@/lib/services/infrastructureErrors";
+import { isKnowledgeGapReply } from "./knowledgeGap";
 import {
   formatTechnicalFallbackReply,
   looksLikeTechnicalFallbackReply,
@@ -186,6 +187,12 @@ function buildConversationLogData(
     let trainingTopic = existing?.trainingTopic || "";
     
     const replyLower = params.aiReply.toLowerCase();
+    // Assistant admitted it has no verified answer → the clinic must add this info.
+    const knowledgeGap = isKnowledgeGapReply(params.aiReply);
+    if (knowledgeGap) {
+      needsTraining = true;
+      if (!trainingTopic) trainingTopic = params.userMessage.slice(0, 60);
+    }
     const alreadyConverted =
       Boolean(params.isAppointmentCreated) ||
       Boolean(existing?.convertedToAppointment) ||
@@ -211,6 +218,7 @@ function buildConversationLogData(
     } else if (params.appointmentState && params.appointmentState !== "IDLE") {
       status = "collecting";
     } else if (
+      knowledgeGap ||
       looksLikeTechnicalFallbackReply(params.aiReply) ||
       Boolean(params.fallbackReason) ||
       (replyLower.includes("üzgünüm") &&
