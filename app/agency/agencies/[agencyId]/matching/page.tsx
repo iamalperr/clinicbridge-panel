@@ -17,13 +17,14 @@ import { Brain, Save, Loader2, CheckCircle2, AlertCircle, Link2, DollarSign, Shi
 import type { AIMatchingConfig, TreatmentClinicRule, TreatmentCatalogItem } from "@/lib/types/matching";
 import type { TreatmentCategory, AgencyClinic } from "@/lib/types/agency";
 import { TREATMENT_CATEGORIES } from "@/lib/types/agency";
+import { formatCategoryLabel } from "@/lib/agency/treatmentTaxonomy";
 import { useI18n } from "@/lib/i18n-context";
 import AgencyRecommendationRulesPanel from "@/components/agency/AgencyRecommendationRulesPanel";
 import { PLATFORM_MAX_RECOMMENDED_CLINICS } from "@/lib/agency/agencyMatchingRules";
 
 const DEFAULT_CONFIG: Omit<AIMatchingConfig, "id" | "agencyId" | "createdAt" | "updatedAt"> = {
   routingMode: "manual",
-  maxClinicsToShow: 5,
+  maxClinicsToShow: 3,
   showPriceRange: true,
   showProfileLinks: true,
   requireConsentBeforeQuote: true,
@@ -42,7 +43,7 @@ export default function MatchingPage() {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
 
-  const catLabel = (cat: string) => TREATMENT_CATEGORIES[cat as TreatmentCategory]?.[language === "tr" ? "tr" : "en"] || cat;
+  const catLabel = (cat: string) => formatCategoryLabel(cat, language);
 
   useEffect(() => {
     if (!agencyId) { setLoading(false); return; }
@@ -198,8 +199,8 @@ export default function MatchingPage() {
               options={[1, 2, 3, 5, 10].map((n) => ({ label: n.toString(), value: n.toString() }))} />
             <p style={{ fontSize: 12, color: UI_COLORS.textMuted, alignSelf: "end", paddingBottom: 8 }}>
               {language === "tr"
-                ? `Not: Hasta öneri kartlarında platform limiti ${PLATFORM_MAX_RECOMMENDED_CLINICS} kliniktir.`
-                : `Note: Patient recommendation cards are capped at ${PLATFORM_MAX_RECOMMENDED_CLINICS} clinics.`}
+                ? `Not: Hasta öneri kart limiti acenta ayarıdır (varsayılan ${PLATFORM_MAX_RECOMMENDED_CLINICS}).`
+                : `Note: Patient recommendation cards use the agency limit (default ${PLATFORM_MAX_RECOMMENDED_CLINICS}).`}
             </p>
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 16 }}>

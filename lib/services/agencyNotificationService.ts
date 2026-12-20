@@ -1,10 +1,12 @@
 import { getAdminDb } from "@/lib/firebase-admin";
+import { FieldValue } from "firebase-admin/firestore";
 import { Resend } from "resend";
 import { resolveAgencyBrand } from "@/lib/agency/resolveAgencyBrand";
 import {
   AGENCY_LEAD_NOTIFICATION_EVENT,
   buildAgencyLeadNotificationJobId,
   buildAgencyQuoteNotificationContent,
+  buildClinicQuoteNotificationContent,
   buildQuoteRequestPortalUrl,
   computeNextRetryAt,
   isRetryableNotificationJob,
@@ -46,7 +48,16 @@ async function updateLeadNotificationState(
         notificationErrorMessage: patch.notificationErrorMessage ?? null,
         nextRetryAt: patch.nextRetryAt ?? null,
         // Legacy UI field on lead detail "E-posta Geçmişi".
-        ...(patch.notificationStatus === "sent" ? { notificationEmailSent: true } : {}),
+        ...(patch.notificationStatus === "sent"
+          ? {
+              notificationEmailSent: true,
+              emailHistory: FieldValue.arrayUnion({
+                event: "agency_email_sent",
+                at: new Date().toISOString(),
+                note: "e-posta gönderildi",
+              }),
+            }
+          : {}),
         updatedAt: new Date().toISOString(),
       },
       { merge: true }
@@ -262,6 +273,7 @@ export async function processAgencyNotificationJob(agencyId: string, jobId: stri
     const jobSnap = await jobRef.get();
     const jobData = jobSnap.data()!;
     const leadId = jobData.leadId as string;
+    const quoteId = String(jobData.quoteId || "").trim() || null;
     const attemptNumber = Number(jobData.attemptCount || 0) + 1;
 
     await updateLeadNotificationState(agencyId, leadId, {
@@ -369,6 +381,19 @@ export async function processAgencyNotificationJob(agencyId: string, jobId: stri
       portalUrl,
       createdAt: lead.createdAt || lead.submittedAt,
       status: lead.status || "requested",
+      leadId,
+      language: lead.language,
+      urgency: lead.urgency === "unspecified" ? (lang === "tr" ? "Belirtilmedi" : "Unspecified") : lead.urgency,
+      subTreatment: lead.treatmentSubcategory,
+      conversationSummary: lead.conversationSummary,
+      partnerRef: lead.partnerRef,
+      statusLabel: quoteId
+        ? lang === "tr"
+          ? "Teklif talebi"
+          : "Quote request"
+        : lang === "tr"
+          ? "Yeni lead"
+          : "New lead",
     });
 
     logSafe("sending", {
@@ -645,5 +670,67 @@ export async function sendTestQuoteNotificationEmail(agencyId: string): Promise<
       errorCode: "SEND_FAILED",
       message: "Failed to send test email.",
     };
+  }
+}
+
+export async function notifyClinicsOfQuoteRequest(input: {
+  agencyId: string;
+  leadId: string;
+  clinicIds: string[];
+  treatmentCategory?: string | null;
+  subTreatment?: string | null;
+  country?: string | null;
+  language?: string | null;
+  travelDate?: string | null;
+  contactRevealed?: boolean;
+  patientName?: string | null;
+  patientEmail?: string | null;
+  patientPhone?: string | null;
+  medicalNotes?: string | null;
+}): Promise<void> {
+  const adminDb = getAdminDb();
+  if (!adminDb || !process.env.RESEND_API_KEY) return;
+  const agencySnap = await adminDb.collection("agencies").doc(input.agencyId).get();
+  const brand = resolveAgencyBrand(agencySnap.exists ? agencySnap.data() || {} : {});
+  const lang = String(input.language || "tr").toLowerCase().startsWith("en") ? "en" : "tr";
+  const content = buildClinicQuoteNotificationContent({
+    lang,
+    leadRef: input.leadId,
+    treatmentLabel: input.treatmentCategory,
+    subTreatment: input.subTreatment,
+    country: input.country,
+    language: input.language,
+    travelDate: input.travelDate,
+    medicalNotes: input.medicalNotes,
+    contactRevealed: input.contactRevealed === true,
+    patientName: input.contactRevealed ? input.patientName : null,
+    patientEmail: input.contactRevealed ? input.patientEmail : null,
+    patientPhone: input.contactRevealed ? input.patientPhone : null,
+  });
+
+  for (const clinicId of input.clinicIds) {
+    const clinicSnap = await adminDb
+      .collection("agencies")
+      .doc(input.agencyId)
+      .collection("clinics")
+      .doc(clinicId)
+      .get();
+    const clinic = clinicSnap.exists ? clinicSnap.data() || {} : {};
+    const to = String(clinic.quoteContactEmail || clinic.quoteSettings?.quoteContactEmail || clinic.contactEmail || "").trim();
+    if (!to) continue;
+    try {
+      await resend.emails.send({
+        from: brand.fromHeader,
+        to: [to],
+        subject: content.subject,
+        html: content.html,
+        text: content.text,
+      });
+    } catch (err) {
+      console.error("[notifyClinicsOfQuoteRequest] send failed", {
+        clinicId,
+        error: err instanceof Error ? err.message : "unknown",
+      });
+    }
   }
 }

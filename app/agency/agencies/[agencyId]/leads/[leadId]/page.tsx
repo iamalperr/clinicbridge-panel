@@ -26,6 +26,8 @@ import {
 } from "lucide-react";
 import type { AgencyClinic, Lead, LeadStatus, TreatmentCategory } from "@/lib/types/agency";
 import { TREATMENT_CATEGORIES, LEAD_STATUSES, LEAD_URGENCIES } from "@/lib/types/agency";
+import { formatCategoryLabel } from "@/lib/agency/treatmentTaxonomy";
+import { formatCountryLabel } from "@/lib/agency/countryIso";
 import {
   leadEmailHistoryBadgeLabel,
   leadEmailHistoryBadgeVariant,
@@ -110,7 +112,7 @@ export default function LeadDetailPage() {
   const [draftOffersLoading, setDraftOffersLoading] = useState(false);
   const [draftOffersError, setDraftOffersError] = useState<string | null>(null);
 
-  const catLabel = (cat: string) => TREATMENT_CATEGORIES[cat as TreatmentCategory]?.[language === "tr" ? "tr" : "en"] || cat;
+  const catLabel = (cat: string) => formatCategoryLabel(cat, language);
   const statusLabel = (s: string) => LEAD_STATUSES[s as LeadStatus]?.[language === "tr" ? "tr" : "en"] || s;
   const canEditClinics = Boolean(lead && lead.status !== "lost" && lead.status !== "converted");
 
@@ -396,7 +398,8 @@ export default function LeadDetailPage() {
           <InfoRow icon={<Mail size={14} />} label="E-posta" value={lead.patientEmail} fallback="Belirtilmedi" />
           <InfoRow icon={<User size={14} />} label="Yaş" value={lead.patientAge} />
           <InfoRow icon={<User size={14} />} label="Cinsiyet" value={lead.patientGender} />
-          <InfoRow icon={<MapPin size={14} />} label="Ülke" value={lead.country} />
+          <InfoRow icon={<MapPin size={14} />} label="Ülke" value={formatCountryLabel(lead.country, language)} />
+          <InfoRow icon={<Globe size={14} />} label="Partner ref" value={lead.partnerRef || "—"} />
           <InfoRow icon={<Globe size={14} />} label={t("Language") || "Language"} value={lead.language?.toUpperCase()} />
         </SectionCard>
 
@@ -735,9 +738,21 @@ export default function LeadDetailPage() {
           </Button>
         )}
 
-        {lead.status !== "converted" && (
+        {lead.status !== "converted" && lead.status !== "treatment_completed" && lead.status !== "commission_invoiced" && (
           <Button onClick={() => handleStatusAction("converted")} isLoading={actionLoading} disabled={actionLoading}>
             <CheckCircle size={14} /> {LEAD_STATUS_ACTIONS.converted.buttonLabel[language === "tr" ? "tr" : "en"]}
+          </Button>
+        )}
+
+        {lead.status === "converted" && (
+          <Button variant="secondary" onClick={() => handleStatusAction("treatment_completed")} isLoading={actionLoading} disabled={actionLoading}>
+            <CheckCircle size={14} /> {LEAD_STATUS_ACTIONS.treatment_completed.buttonLabel[language === "tr" ? "tr" : "en"]}
+          </Button>
+        )}
+
+        {lead.status === "treatment_completed" && (
+          <Button variant="secondary" onClick={() => handleStatusAction("commission_invoiced")} isLoading={actionLoading} disabled={actionLoading}>
+            <CheckCircle size={14} /> {LEAD_STATUS_ACTIONS.commission_invoiced.buttonLabel[language === "tr" ? "tr" : "en"]}
           </Button>
         )}
 

@@ -239,10 +239,10 @@ describe("FeelinHealthy matching readiness + curated results", () => {
 
   it("uses human clinic-ready copy (not system jargon)", () => {
     expect(getClinicMatchingReadyReply("tr", 2)).toBe(
-      "Teşekkürler. Tercihlerinize uygun iki sağlık kuruluşunu hazırladım."
+      "Kriterlerinize uyan klinikler. Karşılaştırıp teklif isteyebilirsiniz."
     );
     expect(getClinicMatchingReadyReply("en", 2)).toBe(
-      "Thank you. I’ve prepared two healthcare providers that match your preferences."
+      "These clinics match your criteria. You can compare them and request quotes."
     );
     expect(getClinicMatchingReadyReply("tr", 2).toLowerCase()).not.toContain("matching");
     expect(getClinicMatchingReadyReply("en", 2).toLowerCase()).not.toContain("backend");

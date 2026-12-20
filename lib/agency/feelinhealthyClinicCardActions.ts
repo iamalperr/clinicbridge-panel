@@ -7,6 +7,7 @@
 
 import { enterClinicCoordinator } from "./assistantModes";
 import { FEELINHEALTHY_CONFIG } from "./feelinhealthyConfig";
+import { isTurkishAgencyLocale } from "./agencyConversationLocale";
 import type { AgencySessionState, AgencySessionStateInput } from "./agencySessionState";
 import {
   getAgencySelectedClinicIds,
@@ -170,7 +171,7 @@ export function resolveGuestQuoteClinicLimit(): number {
   return (
     FEELINHEALTHY_CONFIG.guestQuoteClinicSelectionLimit ||
     FEELINHEALTHY_CONFIG.maxGuestClinics ||
-    2
+    3
   );
 }
 
@@ -209,7 +210,7 @@ export function handleSelectClinic(params: {
   clinicName?: string;
   locale?: string;
 }): ClinicCardActionResult {
-  const locale = (params.locale || "tr").toLowerCase().startsWith("en") ? "en" : "tr";
+  const locale = isTurkishAgencyLocale(params.locale) ? "tr" : "en";
   const ctx = normalizeAgencySessionState(params.sessionContext);
   const name = params.clinicName || ctx.selectedClinicName || "Selected clinic";
   const next = enterClinicCoordinator(ctx, {
@@ -281,7 +282,7 @@ export function prepareRequestQuote(params: {
   clinicName?: string;
   locale?: string;
 }): ClinicCardActionResult {
-  const locale = (params.locale || "tr").toLowerCase().startsWith("en") ? "en" : "tr";
+  const locale = isTurkishAgencyLocale(params.locale) ? "tr" : "en";
   const limit = resolveGuestQuoteClinicLimit();
   let next = normalizeAgencySessionState(params.sessionContext);
   next = syncQuoteLockForCurrentTreatment(next);
@@ -406,7 +407,7 @@ export function handleClinicSelectionPanelAction(params: {
   sessionContext: AgencySessionStateInput;
   locale?: string;
 }): ClinicCardActionResult {
-  const locale = (params.locale || "tr").toLowerCase().startsWith("en") ? "en" : "tr";
+  const locale = isTurkishAgencyLocale(params.locale) ? "tr" : "en";
   const limit = resolveGuestQuoteClinicLimit();
   let next = normalizeAgencySessionState(params.sessionContext);
   const recommended = Array.from(
@@ -686,21 +687,21 @@ export function getPostQuoteMembershipMessage(params: {
   const isEn = String(params.locale || "tr").toLowerCase().startsWith("en");
   const max = Math.max(
     1,
-    Number(params.maxClinics) || resolveGuestQuoteClinicLimit() || FEELINHEALTHY_CONFIG.maxGuestClinics || 2
+    Number(params.maxClinics) || resolveGuestQuoteClinicLimit() || FEELINHEALTHY_CONFIG.maxGuestClinics || 3
   );
   const brand = String(params.agencyDisplayName || "FeelinHealthy").trim() || "FeelinHealthy";
 
   if (isEn) {
     return (
-      `The ${brand} AI assistant recommends up to ${max} clinics from our contracted partners ` +
-      `that match your treatment. To also receive offers from other suitable healthcare providers ` +
+      `The ${brand} AI assistant lists up to ${max} clinics from our contracted partners ` +
+      `that match your criteria. You can compare them and request quotes. To also receive offers from other suitable healthcare providers ` +
       `and compare options, you can create a free account using the Sign Up button in the top-right corner.`
     );
   }
 
   return (
-    `${brand} yapay zeka asistanı tedavinize uygun, anlaşmalı olduğumuz klinik seçenekleri ` +
-    `içerisinden en fazla ${max} klinik önerisinde bulunmaktadır. Tedavinize uygun diğer sağlık ` +
+    `${brand} yapay zeka asistanı kriterlerinize uyan, anlaşmalı olduğumuz klinik seçenekleri ` +
+    `içerisinden en fazla ${max} klinik listeler. Karşılaştırıp teklif isteyebilirsiniz. Tedavinize uygun diğer sağlık ` +
     `kuruluşlarından da teklif almak ve seçenekleri karşılaştırmak için sağ üstte yer alan ` +
     `Kayıt Ol butonuna tıklayarak ücretsiz üyeliğinizi oluşturabilirsiniz.`
   );

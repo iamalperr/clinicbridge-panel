@@ -36,8 +36,20 @@ import {
   buildFeelinHealthyMatchingDiagnostics,
   logFeelinHealthyMatchingDiagnostics,
   normalizeTreatmentBranch,
+
   getAvailableCitiesForTreatment,
 } from "@/lib/agency/feelinhealthyConfig";
+import { clinicMatchingCategories, formatClinicMatchCategoryLabel, formatSubTreatmentLabel } from "@/lib/agency/treatmentTaxonomy";
+import { resolveAgencyClinicLimit } from "@/lib/agency/agencyClinicLimit";
+import { clinicCardScore } from "@/lib/agency/clinicLocationMatch";
+import { guardMatchedPrices } from "@/lib/agency/priceDisplayGuard";
+import { visibleClinicProfileUrl } from "@/lib/agency/profileLink";
+import { isMedicalAdviceQuestion, medicalAdviceHandoffReply } from "@/lib/agency/medicalAdviceGuard";
+import { readPartnerRefFromSearch } from "@/lib/agency/partnerRef";
+import {
+  agencyTurnLocale,
+  resolveAgencyConversationLocale,
+} from "@/lib/agency/agencyConversationLocale";
 import {
   resolveAgencyClinicRecommendations,
   type AgencyMatchingRule,
@@ -416,6 +428,14 @@ function scoreClinic(
   };
 }
 
+function clinicMatchReason(locale: string): string {
+  if (locale === "nl") return "Kliniek die bij uw criteria past";
+  if (locale === "sv") return "Klinik som matchar dina kriterier";
+  if (locale === "de") return "Klinik, die Ihren Kriterien entspricht";
+  if (locale === "en") return "Clinic matching your criteria";
+  return "Kriterlerinize uyan klinik";
+}
+
 function toMatchedPrice(p: any): MatchedPrice {
   return {
     subTreatmentName: p.subTreatmentName || p.treatmentName || "—",
@@ -495,6 +515,12 @@ export async function POST(
       normalizeAgencySessionState(requestBody.sessionContext || {})
     );
     requestBody.sessionContext = sessionContext;
+    const incomingPartnerRef =
+      String(requestBody.partnerRef || "").trim() ||
+      readPartnerRefFromSearch(String(requestBody.pageSearch || requestBody.originUrl || ""));
+    if (incomingPartnerRef) {
+      (sessionContext as any).partnerRef = incomingPartnerRef;
+    }
     requestValidationMs = performance.now() - routeStart;
 
     let finalMessage = message;
@@ -517,16 +543,18 @@ export async function POST(
     }
 
     const cacheKeyAgencySlug = `agency-config-slug:${slug}`;
-    const cachedAgency = getCached<{ agencyId: string; agencyData: any; matchingConfig: any }>(cacheKeyAgencySlug);
+    const cachedAgency = getCached<{ agencyId: string; agencyData: any; matchingConfig: any; widgetConfig: any }>(cacheKeyAgencySlug);
 
     let agencyId: string;
     let agencyData: any;
     let matchingConfig: any;
+    let widgetConfig: any = null;
 
     if (cachedAgency) {
       agencyId = cachedAgency.agencyId;
       agencyData = cachedAgency.agencyData;
       matchingConfig = cachedAgency.matchingConfig;
+      widgetConfig = cachedAgency.widgetConfig;
     } else {
       let agencySnap: any = null;
       try {
@@ -544,14 +572,15 @@ export async function POST(
           agencyData = {
             name: "FeelinHealthy",
             slug: "feelinhealthy",
-            privacyUrl: "https://feelinhealthy.com/kvkk",
+            privacyUrl: "https://www.feelinhealthy.com/kvkk",
             settings: { maxClinicsPerTreatmentRequest: FEELINHEALTHY_CONFIG.guestQuoteClinicSelectionLimit }
           };
           matchingConfig = {
             maxClinicsToShow: FEELINHEALTHY_CONFIG.guestQuoteClinicSelectionLimit,
-            showPriceRange: true,
+            showPriceRange: false,
             showProfileLinks: true,
           };
+          widgetConfig = { priceRangeEnabled: false };
         } else {
           return jsonResponse({ error: "Agency not found" }, { status: 404, headers: CORS });
         }
@@ -563,21 +592,42 @@ export async function POST(
         try {
           const matchingSnap = adminDb ? await adminDb.collection("agencies").doc(agencyId).collection("config").doc("matching").get() : null;
           matchingConfig = matchingSnap && matchingSnap.exists ? matchingSnap.data() : null;
+          const widgetSnap = adminDb ? await adminDb.collection("agencies").doc(agencyId).collection("config").doc("widget").get() : null;
+          widgetConfig = widgetSnap && widgetSnap.exists ? widgetSnap.data() : null;
         } catch (e) {
           matchingConfig = null;
+          widgetConfig = null;
         }
       }
 
-      setCached(cacheKeyAgencySlug, { agencyId, agencyData, matchingConfig }, 5 * 60 * 1000);
+      setCached(cacheKeyAgencySlug, { agencyId, agencyData, matchingConfig, widgetConfig }, 5 * 60 * 1000);
     }
     resolvedAgencyId = agencyId;
 
+    const conversationLocale = resolveAgencyConversationLocale({
+      requestLanguage: requestBody.language,
+      persistedLocale: sessionContext.language,
+      currentMessage: message,
+      history: requestBody.history,
+      clinicDefaultLocale: agencyData.defaultLanguage,
+    });
+    sessionContext.language = conversationLocale;
+
     const isFeelinHealthyEarly = slug === "feelinhealthy" || agencyData.slug === "feelinhealthy";
-    // Public guest FeelinHealthy: hard-cap selection/quote comparison at 2.
-    const maxClinics = isFeelinHealthyEarly
-      ? FEELINHEALTHY_CONFIG.guestQuoteClinicSelectionLimit
-      : matchingConfig?.maxClinicsToShow || agencyData.settings?.maxClinicsPerTreatmentRequest || 3;
-    const showPriceRange = matchingConfig?.showPriceRange !== false;
+    const configuredLimit =
+      matchingConfig?.maxClinicsToShow || agencyData.settings?.maxClinicsPerTreatmentRequest;
+    // Legacy platform cap of 2 is treated as unset so the agency default (3) applies.
+    const maxClinics = resolveAgencyClinicLimit({
+      matchingMaxClinics: configuredLimit === 2 ? undefined : configuredLimit,
+      settingsMaxClinics: agencyData.settings?.maxClinicsPerTreatmentRequest === 2
+        ? undefined
+        : agencyData.settings?.maxClinicsPerTreatmentRequest,
+      requested: isFeelinHealthyEarly ? FEELINHEALTHY_CONFIG.maxGuestClinics : undefined,
+    });
+    const widgetPriceClosed = widgetConfig?.priceRangeEnabled === false;
+    const showPriceRange = isFeelinHealthyEarly
+      ? matchingConfig?.showPriceRange === true && !widgetPriceClosed
+      : matchingConfig?.showPriceRange !== false && !widgetPriceClosed;
     const showProfileLinks = matchingConfig?.showProfileLinks !== false;
     // Initialize selection arrays
     if (!sessionContext.selectedClinicIds) {
@@ -645,9 +695,7 @@ export async function POST(
           // request_quote — persist before success copy; email is async after DB write.
           // Never manufacture consent here — require prior privacy_consent_response write.
           const locale =
-            (cardPayload.locale || agencyData.defaultLanguage || "tr").toLowerCase().startsWith("en")
-              ? "en"
-              : "tr";
+            agencyTurnLocale(cardPayload.locale, conversationLocale);
           const quoteCtx = cardResult.sessionContext;
           const clinicIdsForQuote =
             cardResult.clinicIdsForQuote || getAgencySelectedClinicIds(quoteCtx);
@@ -680,7 +728,9 @@ export async function POST(
                   .map((m: any) => `${m.role}: ${m.content || m.text || ""}`)
                   .join("\n")
               : "",
-            source: "widget",
+            source: "ai_widget",
+            partnerRef: (quoteCtx as any).partnerRef || (sessionContext as any).partnerRef || null,
+            aiAssisted: true,
           });
 
           if (!persistResult.ok) {
@@ -691,14 +741,14 @@ export async function POST(
               const structuredData = getStructuredConsentData(agencyData, locale);
               const noticeUrl =
                 slug === "feelinhealthy"
-                  ? "https://feelinhealthy.com/kvkk"
-                  : structuredData.privacyNoticeUrl || "https://feelinhealthy.com/kvkk";
+                  ? "https://www.feelinhealthy.com/kvkk"
+                  : structuredData.privacyNoticeUrl || "https://www.feelinhealthy.com/kvkk";
               const consentTextTr =
                 agencyData.privacySettings?.consentTextTr ||
-                "Size uygun klinikleri önerebilmemiz ve talebinizi değerlendirebilmemiz için onayınıza ihtiyaç duyuyoruz.";
+                "Kriterlerinize uyan klinikleri listeleyebilmemiz ve talebinizi değerlendirebilmemiz için onayınıza ihtiyaç duyuyoruz.";
               const consentTextEn =
                 agencyData.privacySettings?.consentTextEn ||
-                "We need your consent to recommend suitable clinics and evaluate your request.";
+                "We need your consent to list clinics that match your criteria and evaluate your request.";
               return jsonResponse(
                 {
                   reply: locale === "en" ? consentTextEn : consentTextTr,
@@ -708,7 +758,7 @@ export async function POST(
                   consentStructured: {
                     consentTextBeforeLink:
                       structuredData.consentTextBeforeLink ||
-                      "Sizlere uygun klinikleri önerebilmemiz ve talebinizi değerlendirebilmemiz için paylaşacağınız kişisel ve sağlıkla ilgili verileri işlememize yönelik onayınıza ihtiyaç duyuyoruz. ",
+                      "Kriterlerinize uyan klinikleri listeleyebilmemiz ve talebinizi değerlendirebilmemiz için paylaşacağınız kişisel ve sağlıkla ilgili verileri işlememize yönelik onayınıza ihtiyaç duyuyoruz. ",
                     privacyNoticeLabel: structuredData.privacyNoticeLabel || "Aydınlatma metnini",
                     privacyNoticeUrl: noticeUrl,
                     consentTextAfterLink:
@@ -794,9 +844,9 @@ export async function POST(
           return jsonResponse(
             {
               reply:
-                (safePayload.locale || "tr").toLowerCase().startsWith("en")
-                  ? "Great — we're continuing with this clinic. You can ask about the clinic, doctors, treatment process, pricing, or appointments."
-                  : "Harika, bu klinikle devam ediyoruz. Klinik, doktorlar, tedavi süreci, fiyatlandırma veya randevu hakkında merak ettiklerinizi sorabilirsiniz.",
+                agencyTurnLocale(safePayload.locale, conversationLocale) === "tr"
+                  ? "Harika, bu klinikle devam ediyoruz. Klinik, doktorlar, tedavi süreci, fiyatlandırma veya randevu hakkında merak ettiklerinizi sorabilirsiniz."
+                  : "Great — we're continuing with this clinic. You can ask about the clinic, doctors, treatment process, pricing, or appointments.",
               type: "clinic_selected",
               sessionContext: safeCtx,
               showClinicCards: false,
@@ -813,11 +863,7 @@ export async function POST(
         if (!sessionContext.sessionId) {
           sessionContext.sessionId = `sess_${Date.now()}`;
         }
-        const locale = (action.locale || agencyData.defaultLanguage || "tr")
-          .toLowerCase()
-          .startsWith("en")
-          ? "en"
-          : "tr";
+        const locale = agencyTurnLocale(action.locale, conversationLocale);
         const panelType = (action.type || action.action) as
           | "clinic_selection_mode"
           | "clinic_selection_update"
@@ -894,7 +940,9 @@ export async function POST(
                 .map((m: any) => `${m.role}: ${m.content || m.text || ""}`)
                 .join("\n")
             : "",
-          source: "widget",
+          source: "ai_widget",
+          partnerRef: (quoteCtx as any).partnerRef || (sessionContext as any).partnerRef || null,
+          aiAssisted: true,
         });
 
         if (!persistResult.ok) {
@@ -905,14 +953,14 @@ export async function POST(
             const structuredData = getStructuredConsentData(agencyData, locale);
             const noticeUrl =
               slug === "feelinhealthy"
-                ? "https://feelinhealthy.com/kvkk"
-                : structuredData.privacyNoticeUrl || "https://feelinhealthy.com/kvkk";
+                ? "https://www.feelinhealthy.com/kvkk"
+                : structuredData.privacyNoticeUrl || "https://www.feelinhealthy.com/kvkk";
             const consentTextTr =
               agencyData.privacySettings?.consentTextTr ||
-              "Size uygun klinikleri önerebilmemiz ve talebinizi değerlendirebilmemiz için onayınıza ihtiyaç duyuyoruz.";
+              "Kriterlerinize uyan klinikleri listeleyebilmemiz ve talebinizi değerlendirebilmemiz için onayınıza ihtiyaç duyuyoruz.";
             const consentTextEn =
               agencyData.privacySettings?.consentTextEn ||
-              "We need your consent to recommend suitable clinics and evaluate your request.";
+              "We need your consent to list clinics that match your criteria and evaluate your request.";
             return jsonResponse(
               {
                 reply: locale === "en" ? consentTextEn : consentTextTr,
@@ -922,7 +970,7 @@ export async function POST(
                 consentStructured: {
                   consentTextBeforeLink:
                     structuredData.consentTextBeforeLink ||
-                    "Sizlere uygun klinikleri önerebilmemiz ve talebinizi değerlendirebilmemiz için paylaşacağınız kişisel ve sağlıkla ilgili verileri işlememize yönelik onayınıza ihtiyaç duyuyoruz. ",
+                    "Kriterlerinize uyan klinikleri listeleyebilmemiz ve talebinizi değerlendirebilmemiz için paylaşacağınız kişisel ve sağlıkla ilgili verileri işlememize yönelik onayınıza ihtiyaç duyuyoruz. ",
                   privacyNoticeLabel: structuredData.privacyNoticeLabel || "Aydınlatma metnini",
                   privacyNoticeUrl: noticeUrl,
                   consentTextAfterLink:
@@ -1007,15 +1055,13 @@ export async function POST(
         // FeelinHealthy: never send clinic selection through the LLM — deterministic reply.
         if (slug === "feelinhealthy" || agencyData.slug === "feelinhealthy") {
           sessionContext.conversationStage = "selected_clinic";
-          const locale = (action.locale || agencyData.defaultLanguage || "tr").toLowerCase().startsWith("en")
-            ? "en"
-            : "tr";
+          const locale = agencyTurnLocale(action.locale, conversationLocale);
           return jsonResponse(
             {
               reply:
-                locale === "en"
-                  ? "Great — we're continuing with this clinic. You can ask about the clinic, doctors, treatment process, pricing, or appointments."
-                  : "Harika, bu klinikle devam ediyoruz. Klinik, doktorlar, tedavi süreci, fiyatlandırma veya randevu hakkında merak ettiklerinizi sorabilirsiniz.",
+                locale === "tr"
+                  ? "Harika, bu klinikle devam ediyoruz. Klinik, doktorlar, tedavi süreci, fiyatlandırma veya randevu hakkında merak ettiklerinizi sorabilirsiniz."
+                  : "Great — we're continuing with this clinic. You can ask about the clinic, doctors, treatment process, pricing, or appointments.",
               type: "clinic_selected",
               sessionContext,
               showClinicCards: false,
@@ -1133,7 +1179,7 @@ export async function POST(
         const { saveConsentRecord, resolveAgencyConsentVersion } = await import(
           "@/lib/services/agencyConsentService"
         );
-        const consentLang = action.locale || "tr";
+        const consentLang = String(action.locale || requestBody.language || "tr").toLowerCase().slice(0, 2);
         const consentStatus = action.action === "accept" ? "accepted" : "declined";
         const privacyVersion = resolveAgencyConsentVersion(agencyData.privacySettings);
 
@@ -1146,7 +1192,11 @@ export async function POST(
           consentStatus as any,
           privacyVersion,
           consentLang,
-          "agency_widget"
+          "agency_widget",
+          {
+            consentText: getStructuredConsentData(agencyData, consentLang).rawFallbackText,
+            privacyUrl: "https://www.feelinhealthy.com/kvkk",
+          }
         );
         if (!savedConsent && consentStatus === "accepted") {
           return jsonResponse({
@@ -1162,13 +1212,37 @@ export async function POST(
 
         if (consentStatus === "declined") {
           sessionContext.quoteConsent = false;
+          delete sessionContext.patientName;
+          delete sessionContext.patientEmail;
+          delete sessionContext.patientPhone;
+          delete sessionContext.patientAge;
+          delete sessionContext.patientGender;
+          delete (sessionContext as { medicalNotes?: unknown }).medicalNotes;
+          const contactEmail = agencyData.contactEmail || agencyData.settings?.notificationEmail || null;
+          const whatsapp = agencyData.whatsapp || agencyData.settings?.whatsapp || null;
+          const contactLineTr = [
+            contactEmail ? `E-posta: ${contactEmail}` : null,
+            whatsapp ? `WhatsApp: ${whatsapp}` : null,
+          ].filter(Boolean).join(" · ");
+          const contactLineEn = [
+            contactEmail ? `Email: ${contactEmail}` : null,
+            whatsapp ? `WhatsApp: ${whatsapp}` : null,
+          ].filter(Boolean).join(" · ");
           return jsonResponse({
             reply: consentLang === "tr"
-              ? "Elbette. Onay vermeden de tedaviler ve genel klinik hizmetleri hakkında bilgi alabilirsiniz. Ancak kişisel bilgilerinizi kullanarak klinik önerisi veya teklif talebi oluşturamam."
-              : "Of course. You may still receive general information about treatments and clinic services, but I cannot create a personalized clinic recommendation or treatment request without your consent.",
+              ? `Onay vermediğiniz için kişisel veya sağlık verisi kaydetmiyoruz.${contactLineTr ? ` Bize şu kanallardan ulaşabilirsiniz: ${contactLineTr}` : " İletişim için WhatsApp veya e-posta kullanabilirsiniz."}`
+              : consentLang === "nl"
+                ? `Omdat u geen toestemming geeft, bewaren we geen persoonlijke of gezondheidsgegevens.${contactLineEn ? ` U kunt ons bereiken via: ${contactLineEn}` : " U kunt ons bereiken via WhatsApp of e-mail."}`
+                : consentLang === "sv"
+                  ? `Eftersom du inte ger samtycke sparar vi inga person- eller hälsouppgifter.${contactLineEn ? ` Du kan nå oss via: ${contactLineEn}` : " Du kan kontakta oss via WhatsApp eller e-post."}`
+                  : consentLang === "de"
+                    ? `Da Sie keine Einwilligung geben, speichern wir keine persönlichen oder gesundheitsbezogenen Daten.${contactLineEn ? ` Sie erreichen uns über: ${contactLineEn}` : " Sie können uns per WhatsApp oder E-Mail kontaktieren."}`
+                    : `Because consent was declined, we do not store personal or health data.${contactLineEn ? ` You can reach us via: ${contactLineEn}` : " You can contact us by WhatsApp or email."}`,
             type: "consent_declined",
             sessionContext,
-            showClinicCards: false
+            showClinicCards: false,
+            contactEmail,
+            whatsapp,
           }, { headers: CORS });
         }
 
@@ -1180,7 +1254,7 @@ export async function POST(
         // (last user turn that is not a consent accept/decline label).
         if (!pendingMsg && Array.isArray(history)) {
           const consentLabel =
-            /^(kabul ediyorum|reddediyorum|i accept|i decline|onaylıyorum|onayliyorum)$/i;
+            /^(kabul ediyorum|reddediyorum|i accept|i decline|onaylıyorum|onayliyorum|ik ga akkoord|ik weiger|jag godkänner|jag avböjer|ich stimme zu|ich lehne ab)$/i;
           for (let i = history.length - 1; i >= 0; i--) {
             const turn = history[i];
             const role = String(turn?.role || "").toLowerCase();
@@ -1205,8 +1279,8 @@ export async function POST(
         }
       } else if (action.type === "select_treatment_city") {
         structuredLocationAction = true;
-        const cityLang = action.locale || "tr";
-        const isEn = cityLang.toLowerCase().startsWith("en");
+        const cityLang = agencyTurnLocale(action.locale, conversationLocale);
+        const isEn = cityLang !== "tr";
         const cityValue = String(action.city || action.value || "").toLowerCase();
         const applied = applyStructuredLocationAction(sessionContext, {
           type: "select_treatment_city",
@@ -1231,8 +1305,8 @@ export async function POST(
         }
       } else if (action.type === "side_selection" || action.type === "select_istanbul_side") {
         structuredLocationAction = true;
-        const sideLang = action.locale || "tr";
-        const isEn = sideLang.toLowerCase().startsWith("en");
+        const sideLang = agencyTurnLocale(action.locale, conversationLocale);
+        const isEn = sideLang !== "tr";
         const applied = applyStructuredLocationAction(sessionContext, {
           type: "side_selection",
           side: action.side,
@@ -1242,8 +1316,8 @@ export async function POST(
         if (action.side === "european" || action.side === "anatolian") {
           sessionContext.lastLocation = action.side === "anatolian" ? "İstanbul Anadolu Yakası" : "İstanbul Avrupa Yakası";
           finalMessage = action.side === "european"
-            ? (isEn ? "I prefer Istanbul European Side. Please recommend suitable clinics." : "İstanbul Avrupa Yakası'nı tercih ediyorum. Uygun klinikleri listeleyebilir misiniz?")
-            : (isEn ? "I prefer Istanbul Anatolian Side. Please recommend suitable clinics." : "İstanbul Anadolu Yakası'nı tercih ediyorum. Uygun klinikleri listeleyebilir misiniz?");
+            ? (isEn ? "I prefer Istanbul European Side. Please list clinics that match my criteria." : "İstanbul Avrupa Yakası'nı tercih ediyorum. Uygun klinikleri listeleyebilir misiniz?")
+            : (isEn ? "I prefer Istanbul Anatolian Side. Please list clinics that match my criteria." : "İstanbul Anadolu Yakası'nı tercih ediyorum. Uygun klinikleri listeleyebilir misiniz?");
         } else if (action.side === "unsure") {
           finalMessage = isEn
             ? "I am not sure between the European and Anatolian sides. Could you help guide me based on my arrival airport or hotel area?"
@@ -1251,8 +1325,8 @@ export async function POST(
         }
       } else if (action.type === "branch_side_confirm") {
         structuredLocationAction = true;
-        const sideLang = action.locale || "tr";
-        const isEn = sideLang.toLowerCase().startsWith("en");
+        const sideLang = agencyTurnLocale(action.locale, conversationLocale);
+        const isEn = sideLang !== "tr";
         const applied = applyStructuredLocationAction(sessionContext, {
           type: "branch_side_confirm",
           side: action.side,
@@ -1298,11 +1372,7 @@ export async function POST(
 
     // On-site membership / sign-up how-to (FeelinHealthy embed) — never "go to the website".
     if (isFeelinHealthy && isMembershipHowToIntent(finalMessage || message)) {
-      const membershipLang = String(
-        (ctx as any).language || agencyData.defaultLanguage || "tr"
-      ).toLowerCase().startsWith("en")
-        ? "en"
-        : "tr";
+      const membershipLang = conversationLocale === "tr" ? "tr" : "en";
       const { resolveAgencyBrand } = await import("@/lib/agency/resolveAgencyBrand");
       const brand = resolveAgencyBrand(agencyData);
       return jsonResponse(
@@ -1358,7 +1428,7 @@ export async function POST(
         email: ctx.patientEmail,
         treatment: getAgencyTreatmentContext(ctx).category
       },
-      agencyData.defaultLanguage || "tr",
+      conversationLocale,
       "Europe/Istanbul",
       expectedIntakeSlot
     );
@@ -1597,7 +1667,7 @@ export async function POST(
             ""
         );
         const escalation = buildEmptyMatchCityEscalation({
-          locale: (agencyData.defaultLanguage || "tr").toLowerCase().startsWith("en") ? "en" : "tr",
+          locale: conversationLocale,
           branchKey,
           availableClinics: [],
           sessionContext: ctx,
@@ -1670,7 +1740,7 @@ export async function POST(
 
     if (isPureGreeting) {
       const isEn = /^(hello|hi|hey|good morning|good afternoon|good evening|howdy|greetings)/i.test(rawMsg) ||
-        ((agencyData.defaultLanguage || "tr").toLowerCase().startsWith("en") && !/^(merhaba|selam|günaydın|gunaydin|iyi)/i.test(rawMsg));
+        (conversationLocale !== "tr" && !/^(merhaba|selam|günaydın|gunaydin|iyi)/i.test(rawMsg));
 
       // Load Prompt Studio greetings from aiConfig/main (not the agency root doc).
       const cacheKeyAiConfigEarly = `agency-aiConfig:${agencyId}`;
@@ -1704,13 +1774,13 @@ export async function POST(
       mode: agencyData.privacySettings?.mode || "kvkk",
       version: agencyData.privacySettings?.version || "v1.0",
       consentTextTr: isFeelinHealthy
-        ? "Sizlere uygun klinikleri önerebilmemiz ve talebinizi değerlendirebilmemiz için paylaşacağınız kişisel ve sağlıkla ilgili verileri işlememize yönelik onayınıza ihtiyaç duyuyoruz. Aydınlatma metnini inceleyerek devam edebilirsiniz."
-        : (agencyData.privacySettings?.consentTextTr || "Size uygun klinikleri önerebilmemiz..."),
+        ? "Kriterlerinize uyan klinikleri listeleyebilmemiz ve talebinizi değerlendirebilmemiz için paylaşacağınız kişisel ve sağlıkla ilgili verileri işlememize yönelik onayınıza ihtiyaç duyuyoruz. Aydınlatma metnini inceleyerek devam edebilirsiniz."
+        : (agencyData.privacySettings?.consentTextTr || "Kriterlerinize uyan klinikleri listeleyebilmemiz..."),
       consentTextEn: isFeelinHealthy
-        ? "To recommend suitable clinics and evaluate your request, we need your consent to process the personal and health-related information you provide. You can review the privacy notice before continuing."
+        ? "To list clinics that match your criteria and evaluate your request, we need your consent to process the personal and health-related information you provide. You can review the privacy notice before continuing."
         : (agencyData.privacySettings?.consentTextEn || "We need your consent..."),
-      noticeUrlTr: isFeelinHealthy ? "https://feelinhealthy.com/kvkk" : (agencyData.privacySettings?.noticeUrlTr || "https://feelinhealthy.com/kvkk"),
-      noticeUrlEn: isFeelinHealthy ? "https://feelinhealthy.com/kvkk" : (agencyData.privacySettings?.noticeUrlEn || "https://feelinhealthy.com/kvkk"),
+      noticeUrlTr: isFeelinHealthy ? "https://www.feelinhealthy.com/kvkk" : (agencyData.privacySettings?.noticeUrlTr || "https://www.feelinhealthy.com/kvkk"),
+      noticeUrlEn: isFeelinHealthy ? "https://www.feelinhealthy.com/kvkk" : (agencyData.privacySettings?.noticeUrlEn || "https://www.feelinhealthy.com/kvkk"),
     };
 
     const isHealthOrTreatmentRequest = Boolean(
@@ -1742,7 +1812,7 @@ export async function POST(
         delete ctx.quoteConsent;
       }
       if (!hasConsent) {
-        const isEn = (agencyData.defaultLanguage || "tr").toLowerCase().startsWith("en");
+        const isEn = conversationLocale !== "tr";
         if (sessionDeclined) {
           return jsonResponse({
             reply: isEn
@@ -1761,16 +1831,16 @@ export async function POST(
         }
         // Persist minimum treatment intent before consent so it survives KVKK.
         Object.assign(ctx, ensureTreatmentFromPending(ctx, finalMessage || message));
-        const consentLang = isEn ? "en" : "tr";
+        const consentLang = conversationLocale;
         const structuredData = getStructuredConsentData(agencyData, consentLang);
-        const noticeUrl = isFeelinHealthy ? "https://feelinhealthy.com/kvkk" : (structuredData.privacyNoticeUrl || "https://feelinhealthy.com/kvkk");
+        const noticeUrl = isFeelinHealthy ? "https://www.feelinhealthy.com/kvkk" : (structuredData.privacyNoticeUrl || "https://www.feelinhealthy.com/kvkk");
         return jsonResponse({
-          reply: consentLang === "tr" ? privacySettings.consentTextTr : privacySettings.consentTextEn,
+          reply: structuredData.rawFallbackText || (consentLang === "tr" ? privacySettings.consentTextTr : privacySettings.consentTextEn),
           type: "consent_request",
           privacyNoticeUrl: noticeUrl,
           privacyNoticeLabel: structuredData.privacyNoticeLabel || "Aydınlatma metnini",
           consentStructured: {
-            consentTextBeforeLink: structuredData.consentTextBeforeLink || "Sizlere uygun klinikleri önerebilmemiz ve talebinizi değerlendirebilmemiz için paylaşacağınız kişisel ve sağlıkla ilgili verileri işlememize yönelik onayınıza ihtiyaç duyuyoruz. ",
+            consentTextBeforeLink: structuredData.consentTextBeforeLink || "Kriterlerinize uyan klinikleri listeleyebilmemiz ve talebinizi değerlendirebilmemiz için paylaşacağınız kişisel ve sağlıkla ilgili verileri işlememize yönelik onayınıza ihtiyaç duyuyoruz. ",
             privacyNoticeLabel: structuredData.privacyNoticeLabel || "Aydınlatma metnini",
             privacyNoticeUrl: noticeUrl,
             consentTextAfterLink: structuredData.consentTextAfterLink || " inceleyerek devam edebilirsiniz."
@@ -1780,6 +1850,18 @@ export async function POST(
           showClinicCards: false
         }, { headers: CORS });
       }
+    }
+
+    if (isFeelinHealthy && isMedicalAdviceQuestion(finalMessage || message)) {
+      return jsonResponse({
+        reply: medicalAdviceHandoffReply(conversationLocale),
+        type: "text",
+        sessionContext: ctx,
+        showClinicCards: false,
+        handoffAvailable: true,
+        contactEmail: agencyData.contactEmail || null,
+        whatsapp: agencyData.whatsapp || agencyData.settings?.whatsapp || null,
+      }, { headers: CORS });
     }
 
     if ((agencyIntentResult.intent as string) === "emergency") {
@@ -1875,7 +1957,7 @@ export async function POST(
 
       const fhStateEarly = deriveFeelinHealthyState(ctx);
       if (fhStateEarly.consentStatus === "accepted") {
-        const gateLang = (agencyData.defaultLanguage || "tr").toLowerCase().startsWith("en") ? "en" : "tr";
+        const gateLang = conversationLocale;
         const userMsgForOrch = finalMessage || message;
 
         // Explicit post-quote change / new search must unlock matching BEFORE
@@ -2285,9 +2367,7 @@ export async function POST(
       assistantRole === "clinic_coordinator" && coordinatorClinicId
         ? filteredPricing.filter((p: any) => String(p.clinicId) === String(coordinatorClinicId))
         : filteredPricing;
-    const promptLocale = (agencyData.defaultLanguage || "tr").toLowerCase().startsWith("en")
-      ? "en"
-      : "tr";
+    const promptLocale = conversationLocale;
     const groundedContext = buildAgencyGroundedContext({
       agencyId,
       agencyName: agencyData.name || "ClinicBridge",
@@ -2415,7 +2495,7 @@ export async function POST(
         showPriceRange,
       },
       sessionContext: ctx,
-      privacyNoticeUrl: isFeelinHealthy ? "https://feelinhealthy.com/kvkk" : undefined,
+      privacyNoticeUrl: isFeelinHealthy ? "https://www.feelinhealthy.com/kvkk" : undefined,
     });
     logPolicyConflicts(assistantPolicy);
 
@@ -2493,9 +2573,7 @@ export async function POST(
         clinicFactKind === "doctor_list" ||
         clinicFactKind === "expertise")
     ) {
-      const factLang = (agencyData.defaultLanguage || "tr").toLowerCase().startsWith("en")
-        ? "en"
-        : "tr";
+      const factLang = conversationLocale;
       const clinicDocs = (allDoctors || []).filter(
         (d: any) => String(d.clinicId) === String(factClinicCandidate.id)
       );
@@ -2550,10 +2628,10 @@ export async function POST(
       (structuredLocationAction || Boolean(getAgencyTreatmentContext(ctx).category && getAgencySelectedCity(ctx)));
 
     if (skipLlmForDeterministicMatch) {
-      const isEn = (agencyData.defaultLanguage || "tr").toLowerCase().startsWith("en");
+      const isEn = conversationLocale !== "tr";
       parsed = {
         intent: "clinic_recommendation",
-        language: isEn ? "en" : "tr",
+        language: conversationLocale,
         treatmentCategory: getAgencyTreatmentContext(ctx).category,
         location: getAgencySelectedCity(ctx) || ctx.lastLocation,
         showClinicCards: true,
@@ -2568,23 +2646,25 @@ export async function POST(
       console.warn("[matching-chat] OPENAI_API_KEY is not configured. Running in deterministic intake mode.");
       const trBranch = agencySlotsExtracted.extracted.treatment || getAgencyTreatmentContext(ctx).category || undefined;
       const trLoc = getAgencySelectedCity(ctx) || agencySlotsExtracted.extracted.city || ctx.lastLocation || undefined;
-      const isEn = (agencyData.defaultLanguage || "tr").toLowerCase().startsWith("en");
+      const isEn = conversationLocale !== "tr";
       parsed = {
         intent: "clinic_recommendation",
-        language: isEn ? "en" : "tr",
+        language: conversationLocale,
         treatmentCategory: trBranch,
         location: trLoc,
         showClinicCards: false,
-        replyText: isEn
-          ? "Thanks — I’ll continue with the next details we need."
-          : "Teşekkürler — ihtiyacımız olan sonraki bilgilerle devam ediyorum."
+        replyText: isFeelinHealthy
+          ? ""
+          : isEn
+            ? "Thanks — I’ll continue with the next details we need."
+            : "Teşekkürler — ihtiyacımız olan sonraki bilgilerle devam ediyorum."
       };
       openAiTotalMs = 0;
       responseParseMs = 0;
     } else {
       const runFeelinHealthyDegradedFallback = (reason: string, rawSnippet?: string) => {
         console.error(`[matching-chat] [ALERT] ${reason}`, rawSnippet?.slice(0, 500) || "");
-        const isTr = ctx.language === "tr" || (!ctx.language && true);
+        const isTr = conversationLocale === "tr";
         const degradedCtx: SessionContext = {
           ...mergeFeelinHealthySession(ctx, { processingMode: "degraded" }),
           processingMode: "degraded",
@@ -2704,7 +2784,7 @@ export async function POST(
             }
             parsed = fallback.parsed;
           } else {
-            const isTr = ctx.language === "tr" || (!ctx.language && true);
+            const isTr = conversationLocale === "tr";
             return jsonResponse({
               reply: isTr
                 ? "Talebinizi aldım. Size uygun klinikleri hazırlayabilmem için yaklaşık bütçenizi, tercih ettiğiniz tarihi ve dil ihtiyacınızı paylaşabilir misiniz?"
@@ -2751,7 +2831,7 @@ export async function POST(
            console.warn(`[Groundedness Failed] Reason: ${validation.reason}\nReply: ${parsed.replyText}`);
            if (parsed.intent === "pricing_question") {
              const locale =
-               parsed.language === "en" || String(ctx.language || "").toLowerCase().startsWith("en")
+               parsed.language !== "tr" || String(ctx.language || "").toLowerCase().startsWith("en")
                  ? "en"
                  : "tr";
              parsed.replyText = getApprovedPricingFallback(locale, {
@@ -2764,9 +2844,11 @@ export async function POST(
         }
     }
 
+    parsed.language = conversationLocale;
     console.log(`[matching-chat] Intent: ${parsed.intent}, Treatment: ${parsed.treatmentCategory}, Sub: ${parsed.subTreatment}, Location: ${parsed.location}, ClinicName: ${parsed.clinicName}`);
 
     const newCtx: SessionContext = mergeFeelinHealthySession(ctx, { ...ctx }) as SessionContext;
+    newCtx.language = conversationLocale;
     if (parsed.treatmentCategory) newCtx.lastTreatmentCategory = parsed.treatmentCategory;
     if (!newCtx.lastTreatmentCategory) {
       Object.assign(newCtx, ensureTreatmentFromPending(newCtx, finalMessage || message));
@@ -2942,7 +3024,7 @@ export async function POST(
         ctx.pendingUserMessage = finalMessage;
         const structuredData = getStructuredConsentData(agencyData, parsed.language || "tr");
         return jsonResponse({
-           reply: parsed.language === "tr" ? privacySettings.consentTextTr : privacySettings.consentTextEn,
+           reply: structuredData.rawFallbackText || (parsed.language === "tr" ? privacySettings.consentTextTr : privacySettings.consentTextEn),
            type: "consent_request",
            privacyNoticeUrl: structuredData.privacyNoticeUrl,
            privacyNoticeLabel: structuredData.privacyNoticeLabel,
@@ -2962,7 +3044,7 @@ export async function POST(
     // ── FeelinHealthy authoritative post-LLM re-check ──
     // Same resolver as the pre-LLM gate. LLM must never invent stage order.
     if (isFeelinHealthy && newCtx.quoteConsent === true) {
-      const currentLang = (parsed.language || agencyData.defaultLanguage || "tr").toLowerCase().startsWith("en") ? "en" : "tr";
+      const currentLang = conversationLocale;
 
       // Persist / switch treatment from model + extractor (patients may change mid-flow).
       const postLlmTreatmentUpdate = applyDetectedTreatmentUpdate(newCtx, {
@@ -3074,10 +3156,7 @@ export async function POST(
     // select_clinic enters coordinator; quote is created ONLY via request_quote
     // structured action or an explicit chat shouldCreateLead later.
     if (isFeelinHealthy && resolveAssistantRole(newCtx) === "clinic_coordinator" && !leadAlreadyCreated) {
-      const currentLang =
-        (parsed.language || agencyData.defaultLanguage || "tr").toLowerCase().startsWith("en")
-          ? "en"
-          : "tr";
+        const currentLang = conversationLocale;
       const intakeStatus = evaluateFeelinHealthyIntake(newCtx);
       const clinicFactTurn =
         Boolean((ctx as any).__informationalDigression) ||
@@ -3090,9 +3169,9 @@ export async function POST(
       if (!intakeStatus.allGroupsComplete && !clinicFactTurn && !newCtx.intakeInformationOnly) {
         const groupPrompt =
           !intakeStatus.group3Complete && intakeStatus.group1Complete && intakeStatus.group2Complete
-            ? currentLang === "en"
-              ? `Noted — ${newCtx.selectedClinicName || "your selected clinic"} is confirmed. When are you planning to travel for treatment? For example: "10–19 September".`
-              : `Seçiminiz kaydedildi: ${newCtx.selectedClinicName || "klinik"}. Tedavi için planladığınız seyahat tarihini paylaşabilir misiniz? Örnek: "10-19 Eylül".`
+            ? currentLang === "tr"
+              ? `Seçiminiz kaydedildi: ${newCtx.selectedClinicName || "klinik"}. Tedavi için planladığınız seyahat tarihini paylaşabilir misiniz? Örnek: "10-19 Eylül".`
+              : `Noted — ${newCtx.selectedClinicName || "your selected clinic"} is confirmed. When are you planning to travel for treatment? For example: "10–19 September".`
             : getGroupIntakePrompt(intakeStatus, newCtx, currentLang);
         return jsonResponse({
           reply: groupPrompt,
@@ -3143,7 +3222,7 @@ export async function POST(
 
       let allowFeelinHealthyMatch = !isFeelinHealthy;
       if (isFeelinHealthy) {
-        const currentLang = (parsed.language || agencyData.defaultLanguage || "tr").toLowerCase().startsWith("en") ? "en" : "tr";
+        const currentLang = conversationLocale;
         const matchNext = resolveNextConversationAction(newCtx, {
           availableClinics: fullAgencyClinics,
           locale: currentLang,
@@ -3181,7 +3260,7 @@ export async function POST(
         const locationDecision = decideFeelinHealthyLocationNextStep(newCtx, fullAgencyClinics, (parsed.language || "tr"));
         // Hard gate: never render clinics until city (and Istanbul side when needed) are known.
         if (locationDecision.step !== "ready") {
-          const currentLang = (parsed.language || agencyData.defaultLanguage || "tr").toLowerCase().startsWith("en") ? "en" : "tr";
+          const currentLang = conversationLocale;
           if (locationDecision.step === "ask_city") {
             const cityCard = getCitySelectionCard(locationDecision.treatmentBranch, locationDecision.availableCities, currentLang);
             newCtx.pendingCitySelection = true;
@@ -3222,7 +3301,8 @@ export async function POST(
           agencyRules: agencyMatchingRules,
           agencySlug: slug,
           agencyId,
-          maxClinics: FEELINHEALTHY_CONFIG.maxGuestClinics,
+          maxClinics,
+          subTreatment: parsed.subTreatment || getAgencyTreatmentContext(newCtx).subcategory,
         });
 
         const linkedIds = fullAgencyClinics.map((c: any) => String(c.id));
@@ -3232,7 +3312,7 @@ export async function POST(
         const branchKey = String(normalizeTreatmentBranch(branchOrCat));
         const treatmentMatchedIds = fullAgencyClinics
           .filter((c: any) => {
-            const cats = (c.treatmentCategories || []).map((t: string) => String(t).toLowerCase());
+            const cats = clinicMatchingCategories(c);
             return cats.includes(branchKey) || String(c.category || "").toLowerCase().includes(branchKey);
           })
           .map((c: any) => String(c.id));
@@ -3247,10 +3327,7 @@ export async function POST(
           .map((c: any) => String(c.id));
         const sideMatchedIds = curatedResult.matchingCuratedClinics.map((c: any) => String(c.id));
 
-        const isGuest = newCtx.isGuestUser !== false;
-        const displayLimit = isGuest
-          ? FEELINHEALTHY_CONFIG.maxGuestClinics
-          : Math.min(maxClinics, FEELINHEALTHY_CONFIG.maxGuestClinics);
+        const displayLimit = maxClinics;
         const displayedClinics = curatedResult.matchingCuratedClinics.slice(0, displayLimit);
 
         logFeelinHealthyMatchingDiagnostics(
@@ -3270,7 +3347,7 @@ export async function POST(
           })
         );
         
-        const currentLang = (parsed.language || agencyData.defaultLanguage || "tr").toLowerCase().startsWith("en") ? "en" : "tr";
+        const currentLang = conversationLocale;
         const conv = calculateAdditionalCountAndConversion(curatedResult.allEligibleClinics.length, displayedClinics.length, currentLang);
         additionalEligibleClinicCount = conv.additionalCount;
         conversionData = conv;
@@ -3295,15 +3372,29 @@ export async function POST(
             clinicId: clinic.id,
             clinicName: clinic.clinicName,
             clinicSlug: clinic.clinicSlug || clinic.clinicName?.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/-+$/g, "") || clinic.id,
-            clinicType: clinic.category || clinic.clinicType || "",
+            clinicType: formatClinicMatchCategoryLabel(
+              clinic,
+              parsed.treatmentCategory || getAgencyTreatmentContext(newCtx).category,
+              currentLang
+            ),
             location: formatClinicCardLocation(clinic, currentLang),
             rating: clinic.rating || undefined,
             reviews: clinic.reviewCount || undefined,
-            matchScore: 98,
-            matchedPrices,
+            matchScore: clinicCardScore({
+              clinic,
+              category: parsed.treatmentCategory || getAgencyTreatmentContext(newCtx).category,
+              subTreatment: parsed.subTreatment,
+              city: getAgencySelectedCity(newCtx),
+              side: getAgencyIstanbulSide(newCtx),
+            }),
+            matchedPrices: guardMatchedPrices(matchedPrices, { showPriceRange }).map((price) => ({
+              ...price,
+              subTreatmentName: formatSubTreatmentLabel(price.subTreatmentName, currentLang) || price.subTreatmentName,
+            })),
             supportedLanguages: (clinic.supportedLanguages || []).map((l: string) => l.toUpperCase()),
-            reason: currentLang === "tr" ? "Onaylı FeelinHealthy partner kliniği" : "Certified FeelinHealthy partner clinic",
-            profilePath: `/agency-demo/medicalcenter/${clinic.clinicSlug || clinic.id}`,
+            reason: clinicMatchReason(currentLang),
+            profilePath: visibleClinicProfileUrl(clinic) || "",
+            profileUrl: visibleClinicProfileUrl(clinic) || undefined,
             accommodation: clinic.accommodation !== false,
             transfer: clinic.transfer !== false,
             shortDescription: clinic.shortDescription || clinic.overview || "",
@@ -3402,9 +3493,8 @@ export async function POST(
         !isFeelinHealthy || (feelinHealthyReady && allowFeelinHealthyMatch);
 
       if (shouldEmitRecommendations) {
-        // Guest FeelinHealthy responses must never contain more than 2 clinics.
         if (isFeelinHealthy) {
-          recommendations = recommendations.slice(0, FEELINHEALTHY_CONFIG.maxGuestClinics);
+          recommendations = recommendations.slice(0, maxClinics);
         }
 
         if (recommendations.length > 0) {
@@ -3414,7 +3504,7 @@ export async function POST(
           newCtx.leadStage = "recommendation";
         }
 
-        const replyLang = (parsed.language || agencyData.defaultLanguage || "tr").toLowerCase().startsWith("en") ? "en" : "tr";
+        const replyLang = conversationLocale;
         let readyReply = isFeelinHealthy
           ? getClinicMatchingReadyReply(replyLang, recommendations.length)
           : (parsed.replyText || (replyLang === "tr"
@@ -3570,7 +3660,7 @@ export async function POST(
           if (selectedClinicIdsCanonical.length > guestLimit) {
             return jsonResponse({
               reply:
-                parsed.language === "en"
+                parsed.language !== "tr"
                   ? `You can select up to ${guestLimit} clinics for quote comparison.`
                   : `Teklif karşılaştırması için en fazla ${guestLimit} klinik seçebilirsiniz.`,
               type: "text",
@@ -3603,33 +3693,35 @@ export async function POST(
             selectedCity: getAgencySelectedCity(newCtx),
             istanbulSide: getAgencyIstanbulSide(newCtx) || undefined,
             travelDate: getAgencyTravelDate(newCtx),
-            source: "widget",
+            source: "ai_widget",
+            partnerRef: (newCtx as any).partnerRef || (sessionContext as any).partnerRef || null,
+            aiAssisted: true,
           });
           if (!persistResult.ok) {
             const consentBlocked =
               typeof persistResult.errorCode === "string" &&
               persistResult.errorCode.startsWith("CONSENT_");
             if (consentBlocked) {
-              const locale = (parsed.language || "tr").toLowerCase().startsWith("en") ? "en" : "tr";
+              const locale = conversationLocale;
               const structuredData = getStructuredConsentData(agencyData, locale);
               const noticeUrl =
                 slug === "feelinhealthy"
-                  ? "https://feelinhealthy.com/kvkk"
-                  : structuredData.privacyNoticeUrl || "https://feelinhealthy.com/kvkk";
+                  ? "https://www.feelinhealthy.com/kvkk"
+                  : structuredData.privacyNoticeUrl || "https://www.feelinhealthy.com/kvkk";
               return jsonResponse({
                 reply:
                   locale === "en"
                     ? agencyData.privacySettings?.consentTextEn ||
-                      "We need your consent to recommend suitable clinics and evaluate your request."
+                      "We need your consent to list clinics that match your criteria and evaluate your request."
                     : agencyData.privacySettings?.consentTextTr ||
-                      "Size uygun klinikleri önerebilmemiz ve talebinizi değerlendirebilmemiz için onayınıza ihtiyaç duyuyoruz.",
+                      "Kriterlerinize uyan klinikleri listeleyebilmemiz ve talebinizi değerlendirebilmemiz için onayınıza ihtiyaç duyuyoruz.",
                 type: "consent_request",
                 privacyNoticeUrl: noticeUrl,
                 privacyNoticeLabel: structuredData.privacyNoticeLabel || "Aydınlatma metnini",
                 consentStructured: {
                   consentTextBeforeLink:
                     structuredData.consentTextBeforeLink ||
-                    "Sizlere uygun klinikleri önerebilmemiz ve talebinizi değerlendirebilmemiz için paylaşacağınız kişisel ve sağlıkla ilgili verileri işlememize yönelik onayınıza ihtiyaç duyuyoruz. ",
+                    "Kriterlerinize uyan klinikleri listeleyebilmemiz ve talebinizi değerlendirebilmemiz için paylaşacağınız kişisel ve sağlıkla ilgili verileri işlememize yönelik onayınıza ihtiyaç duyuyoruz. ",
                   privacyNoticeLabel: structuredData.privacyNoticeLabel || "Aydınlatma metnini",
                   privacyNoticeUrl: noticeUrl,
                   consentTextAfterLink:
@@ -3644,7 +3736,7 @@ export async function POST(
             }
             return jsonResponse({
               reply:
-                parsed.language === "en"
+                parsed.language !== "tr"
                   ? "We could not save your quote request right now. Please try again shortly."
                   : "Teklif talebinizi şu anda kaydedemedik. Lütfen kısa süre sonra yeniden deneyin.",
               type: "text",
@@ -3660,7 +3752,7 @@ export async function POST(
           return jsonResponse({
             reply:
               parsed.replyText ||
-              (parsed.language === "en"
+              (parsed.language !== "tr"
                 ? "Your quote request has been created successfully. The FeelinHealthy team will review it and contact you shortly."
                 : "Teklif talebiniz başarıyla oluşturuldu. FeelinHealthy ekibi talebinizi inceleyerek sizinle iletişime geçecektir."),
             type: "text",
@@ -3677,7 +3769,7 @@ export async function POST(
         // Non-FH (product-global): hard consent gate + server-side lead persist.
         // Never return success / shouldCreateNewLead based on session quoteConsent alone.
         {
-          const locale = (parsed.language || "tr").toLowerCase().startsWith("en") ? "en" : "tr";
+          const locale = conversationLocale;
           // Correlation id for consent lookup — not itself proof of consent.
           const conversationId = String(
             getAgencySessionId(newCtx) || getAgencySessionId(ctx) || ""
@@ -3695,7 +3787,7 @@ export async function POST(
           );
           if (!consentCheck.ok) {
             const structuredData = getStructuredConsentData(agencyData, locale);
-            const noticeUrl = structuredData.privacyNoticeUrl || "https://feelinhealthy.com/kvkk";
+            const noticeUrl = structuredData.privacyNoticeUrl || "https://www.feelinhealthy.com/kvkk";
             return jsonResponse({
               reply:
                 locale === "en"
@@ -3758,7 +3850,9 @@ export async function POST(
               selectedCity: getAgencySelectedCity(newCtx) || undefined,
               istanbulSide: getAgencyIstanbulSide(newCtx) || undefined,
               travelDate: getAgencyTravelDate(newCtx) || undefined,
-              source: "widget",
+              source: "ai_widget",
+            partnerRef: (newCtx as any).partnerRef || (sessionContext as any).partnerRef || null,
+            aiAssisted: true,
             });
             newCtx.leadStage = "quote_request_created";
             newCtx.leadId = leadResult.leadId;
@@ -3838,7 +3932,7 @@ export async function POST(
       return jsonResponse({
         reply:
           parsed.replyText ||
-          (parsed.language === "en"
+          (parsed.language !== "tr"
             ? "Your request is noted for this clinic. How else can I help with your visit?"
             : "Talebiniz bu klinik için not edildi. Ziyaretinizle ilgili başka nasıl yardımcı olabilirim?"),
         type: "text",
@@ -3871,10 +3965,11 @@ export async function POST(
           agencyRules: agencyMatchingRules,
           agencySlug: slug,
           agencyId,
-          maxClinics: FEELINHEALTHY_CONFIG.maxGuestClinics,
+          maxClinics,
+          subTreatment: parsed.subTreatment || getAgencyTreatmentContext(newCtx).subcategory,
         });
-        const displayedClinics = curatedResult.matchingCuratedClinics.slice(0, FEELINHEALTHY_CONFIG.maxGuestClinics);
-        const currentLang = (parsed.language || agencyData.defaultLanguage || "tr").toLowerCase().startsWith("en") ? "en" : "tr";
+        const displayedClinics = curatedResult.matchingCuratedClinics.slice(0, maxClinics);
+        const currentLang = conversationLocale;
         const conv = calculateAdditionalCountAndConversion(curatedResult.allEligibleClinics.length, displayedClinics.length, currentLang);
         const recommendations = displayedClinics.map((clinic: any) => {
           const { matchedPrices } = scoreClinic(clinic, allPricing, parsed);
@@ -3882,15 +3977,29 @@ export async function POST(
             clinicId: clinic.id,
             clinicName: clinic.clinicName,
             clinicSlug: clinic.clinicSlug || clinic.id,
-            clinicType: clinic.category || clinic.clinicType || "",
+            clinicType: formatClinicMatchCategoryLabel(
+              clinic,
+              parsed.treatmentCategory || getAgencyTreatmentContext(newCtx).category,
+              currentLang
+            ),
             location: formatClinicCardLocation(clinic, currentLang),
             rating: clinic.rating || undefined,
             reviews: clinic.reviewCount || undefined,
-            matchScore: 98,
-            matchedPrices,
+            matchScore: clinicCardScore({
+              clinic,
+              category: parsed.treatmentCategory || getAgencyTreatmentContext(newCtx).category,
+              subTreatment: parsed.subTreatment,
+              city: getAgencySelectedCity(newCtx),
+              side: getAgencyIstanbulSide(newCtx),
+            }),
+            matchedPrices: guardMatchedPrices(matchedPrices, { showPriceRange }).map((price) => ({
+              ...price,
+              subTreatmentName: formatSubTreatmentLabel(price.subTreatmentName, currentLang) || price.subTreatmentName,
+            })),
             supportedLanguages: (clinic.supportedLanguages || []).map((l: string) => l.toUpperCase()),
-            reason: currentLang === "tr" ? "Onaylı FeelinHealthy partner kliniği" : "Certified FeelinHealthy partner clinic",
-            profilePath: `/agency-demo/medicalcenter/${clinic.clinicSlug || clinic.id}`,
+            reason: clinicMatchReason(currentLang),
+            profilePath: visibleClinicProfileUrl(clinic) || "",
+            profileUrl: visibleClinicProfileUrl(clinic) || undefined,
             accommodation: clinic.accommodation !== false,
             transfer: clinic.transfer !== false,
             shortDescription: clinic.shortDescription || clinic.overview || "",
@@ -4026,11 +4135,11 @@ export async function POST(
         const knownName =
           newCtx.selectedClinicName ||
           clinicName ||
-          (parsed.language === "en" ? "this clinic" : "bu klinik");
+          (parsed.language !== "tr" ? "this clinic" : "bu klinik");
         return jsonResponse({
           reply:
             parsed.replyText ||
-            (parsed.language === "en"
+            (parsed.language !== "tr"
               ? `We're continuing with ${knownName}. What would you like to know about the clinic, doctors, treatment process, or pricing?`
               : `${knownName} ile devam ediyoruz. Klinik, doktorlar, tedavi süreci veya fiyatlandırma hakkında ne öğrenmek istersiniz?`),
           type: "clinic_answer",
@@ -4094,7 +4203,7 @@ export async function POST(
       }
 
       const locale =
-        parsed.language === "en" || String(newCtx.language || "").toLowerCase().startsWith("en")
+        parsed.language !== "tr" || String(newCtx.language || "").toLowerCase().startsWith("en")
           ? "en"
           : "tr";
       const hasVerifiedPrices = Array.isArray(relevantPricing) && relevantPricing.length > 0;
@@ -4220,9 +4329,9 @@ export async function POST(
       )
     ) {
       parsed.replyText =
-        (parsed.language || "tr").toLowerCase().startsWith("en")
-          ? "I've noted your preference. To finalize the quote request I still need any missing details, then I'll confirm once it is saved."
-          : "Tercihinizi not ettim. Teklif talebini kaydetmeden önce eksik bilgileri tamamlayıp size onay mesajı ileteceğim.";
+        conversationLocale === "tr"
+          ? "Tercihinizi not ettim. Teklif talebini kaydetmeden önce eksik bilgileri tamamlayıp size onay mesajı ileteceğim."
+          : "I've noted your preference. To finalize the quote request I still need any missing details, then I'll confirm once it is saved.";
     }
 
     return jsonResponse({
@@ -4252,7 +4361,7 @@ export async function POST(
       return jsonResponse(
         { 
           reply: isTr 
-            ? (isFeelinHealthyFallback ? "Onayınız alındı. Tercihinizi kaydettim. Size en uygun klinikleri hazırlayabilmemiz için adınızı soyadınızı, yaşınızı ve cinsiyetinizi paylaşabilir misiniz?" : "Onayınız alındı. Tercihinizi kaydettim. Size en uygun klinikleri hazırlarken birkaç ek bilgiye ihtiyacım var. Yaklaşık bütçeniz veya seyahat tarihiniz belli mi?")
+            ? (isFeelinHealthyFallback ? "Onayınız alındı. Tercihinizi kaydettim. Kriterlerinize uyan klinikleri listeleyebilmemiz için adınızı soyadınızı, yaşınızı ve cinsiyetinizi paylaşabilir misiniz?" : "Onayınız alındı. Tercihinizi kaydettim. Size en uygun klinikleri hazırlarken birkaç ek bilgiye ihtiyacım var. Yaklaşık bütçeniz veya seyahat tarihiniz belli mi?")
             : (isFeelinHealthyFallback ? "Consent received. I've noted your preference. To prepare the most suitable clinic options for you, could you please share your full name, age, and gender?" : "Consent received. I've noted your preference. While I prepare the most suitable clinics, I need a few more details. Do you have an approximate budget or travel date in mind?"),
           type: "text",
           sessionContext: ctx
@@ -4264,7 +4373,7 @@ export async function POST(
     return jsonResponse(
       { 
         reply: isTr 
-          ? (isFeelinHealthyFallback ? "Talebinizi aldım. Size en uygun klinikleri hazırlayabilmemiz için adınızı soyadınızı, yaşınızı ve cinsiyetinizi paylaşabilir misiniz?" : "Talebinizi aldım. Size uygun klinikleri hazırlayabilmem için yaklaşık bütçenizi, tercih ettiğiniz tarihi ve dil ihtiyacınızı paylaşabilir misiniz?")
+          ? (isFeelinHealthyFallback ? "Talebinizi aldım. Kriterlerinize uyan klinikleri listeleyebilmemiz için adınızı soyadınızı, yaşınızı ve cinsiyetinizi paylaşabilir misiniz?" : "Talebinizi aldım. Size uygun klinikleri hazırlayabilmem için yaklaşık bütçenizi, tercih ettiğiniz tarihi ve dil ihtiyacınızı paylaşabilir misiniz?")
           : (isFeelinHealthyFallback ? "I've saved your request. To prepare the most suitable clinic options for you, could you please share your full name, age, and gender?" : "I've saved your request. To prepare suitable clinic options, could you share your approximate budget, preferred dates and language requirements?"), 
         type: "text",
         sessionContext: ctx

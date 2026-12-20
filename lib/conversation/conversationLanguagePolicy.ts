@@ -44,7 +44,7 @@ export interface TextLanguageDetection {
   source: "script" | "lexicon" | "none";
 }
 
-const SUPPORTED_LOCALES = new Set(["en", "tr", "de", "fr", "ar", "ru", "es", "it"]);
+const SUPPORTED_LOCALES = new Set(["en", "tr", "de", "fr", "ar", "ru", "es", "it", "nl", "sv"]);
 
 /** Brands / channels that are language-neutral even when Latin-script. */
 const LANGUAGE_NEUTRAL_TOKENS = new Set([
@@ -216,11 +216,21 @@ export function detectTextLanguageWithMeta(text: string): TextLanguageDetection 
     /\b(здравствуйте|привет|запись|прием|приём|доктор|цена|сколько|пожалуйста|спасибо|можно|хочу|есть)\b/i,
   ];
 
+  const nlPatterns = [
+    /\b(ik wil|ik zou|afspraak|behandeling|tandarts|implantaat|alsjeblieft|alstublieft|dank je|dank u|hallo|goedemorgen|hoeveel|kosten|prijs|morgen|vandaag)\b/i,
+  ];
+
+  const svPatterns = [
+    /\b(jag vill|jag skulle|boka|behandling|tandläkare|snälla|tack|hej|god morgon|hur mycket|kostnad|imorgon|idag)\b/i,
+  ];
+
   let enScore = 0;
   let trScore = 0;
   let deScore = 0;
   let frScore = 0;
   let ruScore = 0;
+  let nlScore = 0;
+  let svScore = 0;
 
   for (const p of enPatterns) {
     const matches = t.match(new RegExp(p.source, "gi"));
@@ -242,6 +252,14 @@ export function detectTextLanguageWithMeta(text: string): TextLanguageDetection 
     const matches = t.match(new RegExp(p.source, "gi"));
     if (matches) ruScore += matches.length;
   }
+  for (const p of nlPatterns) {
+    const matches = t.match(new RegExp(p.source, "gi"));
+    if (matches) nlScore += matches.length;
+  }
+  for (const p of svPatterns) {
+    const matches = t.match(new RegExp(p.source, "gi"));
+    if (matches) svScore += matches.length;
+  }
 
   const scores: Array<{ locale: string; score: number }> = [
     { locale: "tr", score: trScore },
@@ -249,6 +267,8 @@ export function detectTextLanguageWithMeta(text: string): TextLanguageDetection 
     { locale: "de", score: deScore },
     { locale: "fr", score: frScore },
     { locale: "ru", score: ruScore },
+    { locale: "nl", score: nlScore },
+    { locale: "sv", score: svScore },
   ].sort((a, b) => b.score - a.score);
 
   const best = scores[0];

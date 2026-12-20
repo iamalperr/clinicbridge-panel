@@ -159,26 +159,26 @@ describe("FeelinHealthy clinic card action contracts", () => {
     expect(second.clinicIdsForQuote?.length).toBeLessThanOrEqual(resolveGuestQuoteClinicLimit());
   });
 
-  it("Test 6 – Third clinic rejected with controlled message; first two kept", () => {
-    const withTwo = {
+  it("Test 6 – Fourth clinic rejected with controlled message; first three kept", () => {
+    const withThree = {
       ...baseCtx,
-      selectedClinicIds: ["clinic-a", "clinic-b"],
-      lastRecommendedClinicIds: ["clinic-a", "clinic-b", "clinic-c"],
+      selectedClinicIds: ["clinic-a", "clinic-b", "clinic-c"],
+      lastRecommendedClinicIds: ["clinic-a", "clinic-b", "clinic-c", "clinic-d"],
     };
-    const third = prepareRequestQuote({
-      sessionContext: withTwo,
-      clinicId: "clinic-c",
+    const fourth = prepareRequestQuote({
+      sessionContext: withThree,
+      clinicId: "clinic-d",
       locale: "tr",
     });
 
-    expect(third.kind).toBe("error");
-    expect(third.httpStatus).toBe(400);
-    expect(third.shouldPersistQuote).toBe(false);
-    expect(third.reply).toMatch(/en fazla 2 klinik/i);
-    expect(third.sessionContext.selectedClinicIds).toEqual(["clinic-a", "clinic-b"]);
+    expect(fourth.kind).toBe("error");
+    expect(fourth.httpStatus).toBe(400);
+    expect(fourth.shouldPersistQuote).toBe(false);
+    expect(fourth.reply).toMatch(/en fazla 3 klinik/i);
+    expect(fourth.sessionContext.selectedClinicIds).toEqual(["clinic-a", "clinic-b", "clinic-c"]);
   });
 
-  it("Test 7 – Copy audit: no active max-3 copy in FeelinHealthy public flow", () => {
+  it("Test 7 – Copy audit: public flow uses the agency clinic limit", () => {
     const demo = readFileSync(join(process.cwd(), "app/demo/feelinhealthy/page.tsx"), "utf8");
     const route = readFileSync(
       join(process.cwd(), "app/api/public/agency/[slug]/matching-chat/route.ts"),
@@ -187,8 +187,8 @@ describe("FeelinHealthy clinic card action contracts", () => {
     const agencyDemo = readFileSync(join(process.cwd(), "app/agency-demo/page.tsx"), "utf8");
     const config = readFileSync(join(process.cwd(), "lib/agency/feelinhealthyConfig.ts"), "utf8");
 
-    expect(demo).not.toMatch(/En fazla 3 klinik/);
-    expect(demo).not.toMatch(/up to 3 clinics/i);
+    expect(demo).not.toMatch(/En fazla 2 klinik/);
+    expect(demo).not.toMatch(/up to 2 clinics/i);
     expect(demo).toMatch(/GUEST_CLINIC_LIMIT/);
     expect(demo).toContain('action: "select_clinic"');
     expect(demo).toContain('action: "request_quote"');
@@ -197,8 +197,8 @@ describe("FeelinHealthy clinic card action contracts", () => {
     // surfaces a patient-facing button that fires it.
     expect(demo).not.toMatch(/action:\s*"view_clinic_details"/);
 
-    expect(agencyDemo).not.toMatch(/En fazla 3 klinik/);
-    expect(agencyDemo).not.toMatch(/Max 3 clinics/);
+    expect(agencyDemo).not.toMatch(/En fazla 2 klinik/);
+    expect(agencyDemo).not.toMatch(/Max 2 clinics/);
 
     expect(route).toContain("parseClinicCardAction");
     expect(route).toContain("routeClinicCardAction");
@@ -207,10 +207,10 @@ describe("FeelinHealthy clinic card action contracts", () => {
     // Coordinator path must not claim clinic-not-found when session has a selection.
     expect(route).toContain('never claim "not found"');
 
-    expect(config).toContain("guestVisibleClinicLimit: 2");
-    expect(config).toContain("guestQuoteClinicSelectionLimit: 2");
-    expect(FEELINHEALTHY_CONFIG.maxGuestClinics).toBe(2);
-    expect(resolveGuestQuoteClinicLimit()).toBe(2);
+    expect(config).toContain("guestVisibleClinicLimit: 3");
+    expect(config).toContain("guestQuoteClinicSelectionLimit: 3");
+    expect(FEELINHEALTHY_CONFIG.maxGuestClinics).toBe(3);
+    expect(resolveGuestQuoteClinicLimit()).toBe(3);
   });
 
   it("resolves recommended clinic by id even when truncated name lookup would fail", () => {
@@ -283,7 +283,7 @@ describe("FeelinHealthy clinic card action contracts", () => {
     expect(result.shouldPersistQuote).toBe(false);
     expect(result.sessionContext.clinicSelectionMode).toBe("automatic");
     expect(result.sessionContext.clinicSelectionStatus).toBe("in_progress");
-    expect(result.sessionContext.selectedClinicIds).toEqual(["clinic-a", "clinic-b"]);
+    expect(result.sessionContext.selectedClinicIds).toEqual(["clinic-a", "clinic-b", "clinic-c"]);
     expect(result.showClinicCards).toBe(true);
   });
 

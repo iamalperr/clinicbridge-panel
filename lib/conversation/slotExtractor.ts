@@ -218,7 +218,9 @@ export const CANONICAL_TREATMENTS: CanonicalTreatment[] = [
     displayName: { tr: "Saç Ekimi", en: "Hair Transplant" },
     keywords: [
       "saç ekimi", "sac ekimi", "saç ekim", "sac ekim", "saçekimi", "sacekim",
-      "hair transplant", "hair transplantation", "fue", "dhi"
+      "hair transplant", "hair transplantation", "fue", "dhi",
+      "haartransplantatie", "haartransplant", "hårtransplantation", "hårtransplant",
+      "haartransplantation"
     ]
   },
   {
@@ -1372,10 +1374,10 @@ export class SlotExtractor {
    * Parse patient gender ("kadın" | "erkek" | "belirtmek istemiyorum" | "female" | "male")
    */
   public static parseGender(lower: string, expectedSlot?: string): string | null {
-    if (/\b(kadın|kadin|bayan|female|woman|kadınım|kadinim)\b/i.test(lower) || /\b(kadın|kadin|female)\b/i.test(lower)) {
+    if (/\b(kadın|kadin|bayan|female|woman|kadınım|kadinim|vrouw|vrouwelijk|kvinna|kvinnlig|weiblich|frau)\b/i.test(lower) || /\b(kadın|kadin|female)\b/i.test(lower)) {
       return "female";
     }
-    if (/\b(erkek|bay|male|man|erkeğim|erkeim|erkeğım)\b/i.test(lower) || /\b(erkek|male)\b/i.test(lower)) {
+    if (/\b(erkek|bay|male|man|erkeğim|erkeim|erkeğım|manlijk|manlig|männlich|mann)\b/i.test(lower) || /\b(erkek|male)\b/i.test(lower)) {
       return "male";
     }
     if (/\b(belirtmek istemiyorum|fark etmez|prefer not to say|other|unspecified)\b/i.test(lower)) {
@@ -1415,7 +1417,11 @@ export class SlotExtractor {
       london: "İngiltere",
       hollanda: "Hollanda",
       netherlands: "Hollanda",
+      nederland: "Hollanda",
       amsterdam: "Hollanda",
+      sverige: "İsveç",
+      zweden: "İsveç",
+      sweden: "İsveç",
       fransa: "Fransa",
       france: "Fransa",
       paris: "Fransa",
@@ -1458,7 +1464,6 @@ export class SlotExtractor {
       canada: "Kanada",
       isveç: "İsveç",
       isvec: "İsveç",
-      sweden: "İsveç",
       norveç: "Norveç",
       norvec: "Norveç",
       norway: "Norveç",
@@ -1547,10 +1552,10 @@ export class SlotExtractor {
 
     // 2. Fuzzy period expressions (approximate answers are first-class)
     const fuzzyPatterns: Array<{ re: RegExp; label?: string }> = [
-      { re: edge("önümüzdeki ay|onumuzdeki ay|gelecek ay|next month") },
-      { re: edge("önümüzdeki hafta|onumuzdeki hafta|haftaya|gelecek hafta|next week") },
-      { re: edge("bu ay|bu ay içinde|bu ay icinde|this month") },
-      { re: edge("yazın|yazin|in summer|bu yaz|this summer") },
+      { re: edge("önümüzdeki ay|onumuzdeki ay|gelecek ay|next month|volgende maand|nästa månad|nasta manad|nächsten monat|nachsten monat") },
+      { re: edge("önümüzdeki hafta|onumuzdeki hafta|haftaya|gelecek hafta|next week|volgende week|nästa vecka|nasta vecka|nächste woche|nachste woche") },
+      { re: edge("bu ay|bu ay içinde|bu ay icinde|this month|deze maand|den här månaden|diesen monat") },
+      { re: edge("yazın|yazin|in summer|bu yaz|this summer|deze zomer|i sommar|diesen sommer") },
       { re: edge("sonbaharda|in autumn|in fall") },
       { re: edge("kışın|kisin|in winter|bu kış|bu kis") },
       {

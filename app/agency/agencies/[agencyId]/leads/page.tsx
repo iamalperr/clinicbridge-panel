@@ -13,6 +13,8 @@ import { UI_COLORS } from "@/components/ui/ui-shared";
 import { Search, Loader2, AlertCircle } from "lucide-react";
 import type { Lead, TreatmentCategory, LeadStatus } from "@/lib/types/agency";
 import { TREATMENT_CATEGORIES, LEAD_STATUSES, LEAD_URGENCIES } from "@/lib/types/agency";
+import { formatCategoryLabel } from "@/lib/agency/treatmentTaxonomy";
+import { formatCountryLabel, normalizeCountryToIso } from "@/lib/agency/countryIso";
 import { useI18n } from "@/lib/i18n-context";
 
 export default function LeadsPage() {
@@ -28,7 +30,7 @@ export default function LeadsPage() {
   const [filterStatus, setFilterStatus] = useState<string>("all");
   const [filterCountry, setFilterCountry] = useState<string>("all");
 
-  const catLabel = (cat: string) => TREATMENT_CATEGORIES[cat as TreatmentCategory]?.[language === "tr" ? "tr" : "en"] || cat;
+  const catLabel = (cat: string) => formatCategoryLabel(cat, language);
   const statusLabel = (s: string) => LEAD_STATUSES[s as LeadStatus]?.[language === "tr" ? "tr" : "en"] || s;
   const urgencyLabel = (u: string) => LEAD_URGENCIES[u as keyof typeof LEAD_URGENCIES]?.[language === "tr" ? "tr" : "en"] || u;
 
@@ -44,12 +46,12 @@ export default function LeadsPage() {
     return unsub;
   }, [agencyId]);
 
-  const countries = [...new Set(leads.map((l) => l.country).filter(Boolean))].sort();
+  const countries = [...new Set(leads.map((l) => normalizeCountryToIso(l.country)).filter(Boolean))].sort();
 
   const filtered = leads.filter((lead) => {
     if (filterCategory !== "all" && lead.treatmentCategory !== filterCategory) return false;
     if (filterStatus !== "all" && lead.status !== filterStatus) return false;
-    if (filterCountry !== "all" && lead.country !== filterCountry) return false;
+    if (filterCountry !== "all" && normalizeCountryToIso(lead.country) !== filterCountry) return false;
     if (search) {
       const q = search.toLowerCase();
       const nameMatch = lead.patientName?.toLowerCase().includes(q);
@@ -156,7 +158,7 @@ export default function LeadsPage() {
         >
           <option value="all">{t("portal.leads.allCountries")}</option>
           {countries.map((c) => (
-            <option key={c} value={c}>{c}</option>
+            <option key={c} value={c}>{formatCountryLabel(c, language)}</option>
           ))}
         </select>
       </div>
@@ -249,7 +251,10 @@ export default function LeadsPage() {
                     {catLabel(lead.treatmentCategory)}
                   </td>
                   <td style={{ padding: "12px 14px", color: UI_COLORS.textSecondary }}>
-                    {lead.country}
+                    {formatCountryLabel(lead.country, language)}
+                    {lead.partnerRef ? (
+                      <p style={{ fontSize: 11, color: UI_COLORS.textMuted, marginTop: 2 }}>ref: {lead.partnerRef}</p>
+                    ) : null}
                   </td>
                   <td style={{ padding: "12px 14px", color: UI_COLORS.textSecondary }}>
                     {lead.language?.toUpperCase()}

@@ -48,7 +48,7 @@ export async function updateAgencyLeadStatus(
   if (!isManualLeadStatusUpdate(status)) {
     throw new LeadStatusUpdateError(
       "INVALID_STATUS",
-      `Status must be one of: clinic_contacted, converted, lost`,
+      `Status must be one of: clinic_contacted, converted, treatment_completed, commission_invoiced, lost`,
       400
     );
   }

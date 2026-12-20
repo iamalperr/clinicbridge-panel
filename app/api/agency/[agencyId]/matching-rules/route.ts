@@ -125,6 +125,18 @@ export async function PUT(
             { status: 400 }
           );
         }
+        const { clinicEligibleForRule } = await import("@/lib/agency/clinicLocationMatch");
+        if (
+          !clinicEligibleForRule(
+            { id: clinicIds[i], ...snap.data() },
+            { treatmentBranch, city, side }
+          )
+        ) {
+          return NextResponse.json(
+            { error: "CLINIC_NOT_ELIGIBLE", clinicId: clinicIds[i] },
+            { status: 400 }
+          );
+        }
       }
     }
 

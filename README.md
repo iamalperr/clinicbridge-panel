@@ -16,6 +16,16 @@ bun dev
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
 
+## Firestore indexleri
+
+Bilgi Havuzu sorguları composite index ister. Index dosyasını yayınlamak için:
+
+```bash
+firebase deploy --only firestore:indexes
+```
+
+Index hazır olana kadar sayfa boş liste yerine "Index hazırlanıyor" uyarısı gösterir.
+
 ## Yerel önizleme taraması
 
 Sunucudan açılamayan bir klinik sitesini bu makineden tarar. Sunucudaki crawl ve çıkarım kodunu kullanır. CAPTCHA çözmez ve bot korumasını aşmaz.

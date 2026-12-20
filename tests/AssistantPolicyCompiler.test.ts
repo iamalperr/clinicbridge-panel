@@ -53,7 +53,7 @@ describe("Assistant policy compiler & Prompt Studio precedence", () => {
     expect(policy.communicationStyle.forbiddenClaims).toContain("forbid-a");
     expect(policy.customPrompt).toBe("Be warm and clear.");
     expect(policy.intakePolicy.fields.length).toBeGreaterThan(0);
-    expect(policy.clinicLimit).toBe(2); // FH hard limit wins over matching 5
+    expect(policy.clinicLimit).toBe(3); // FH agency default wins over matching 5
   });
 
   it("Test 2: FeelinHealthy budget disabled — never asked / not in prompt / not required", () => {
@@ -230,7 +230,7 @@ describe("Assistant policy compiler & Prompt Studio precedence", () => {
     });
     // Backend hard rules still win in compiled policy.
     expect(policy.intakePolicy.askBudget).toBe(false);
-    expect(policy.clinicLimit).toBe(2);
+    expect(policy.clinicLimit).toBe(3);
     expect(policy.warnings.length).toBeGreaterThan(0);
     expect(mentionsBudget(FEELINHEALTHY_PROMPT_STUDIO_DEFAULTS.persona)).toBe(false);
     expect(mentionsBudget(FEELINHEALTHY_PROMPT_STUDIO_DEFAULTS.greetingMessageTR)).toBe(false);

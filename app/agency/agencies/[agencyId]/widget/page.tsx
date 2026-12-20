@@ -17,6 +17,8 @@ import type { Agency } from "@/lib/types/agency";
 import type { WidgetMode } from "@/lib/types/matching";
 import { WIDGET_MODES } from "@/lib/types/matching";
 import { useI18n } from "@/lib/i18n-context";
+import { updateAgency } from "@/lib/services/agencyService";
+import { normalizeHost, normalizeHostList } from "@/lib/widget/normalizeHost";
 
 type DisplayType = "embedded" | "floating";
 type Alignment = "center" | "left" | "right";
@@ -68,13 +70,19 @@ export default function AgencyWidgetPage() {
   const [config, setConfig] = useState<WidgetConfig>(DEFAULT_WIDGET_CONFIG);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [allowedDomains, setAllowedDomains] = useState<string[]>([]);
+  const [domainDraft, setDomainDraft] = useState("");
 
   useEffect(() => {
     if (!agencyId) { setLoading(false); return; }
     const unsubs: (() => void)[] = [];
     let loaded = 0;
     const checkDone = () => { loaded++; if (loaded >= 2) setLoading(false); };
-    unsubs.push(subscribeToAgency(agencyId, (a) => { setAgency(a); checkDone(); }));
+    unsubs.push(subscribeToAgency(agencyId, (a) => {
+      setAgency(a);
+      if (a) setAllowedDomains(normalizeHostList([...(a.allowedDomains || []), a.domain]));
+      checkDone();
+    }));
     unsubs.push(onSnapshot(doc(db, "agencies", agencyId, "config", "widget"), (snap) => {
       if (snap.exists()) setConfig({ ...DEFAULT_WIDGET_CONFIG, ...snap.data() } as WidgetConfig);
       checkDone();
@@ -140,6 +148,7 @@ export default function AgencyWidgetPage() {
       await setDoc(doc(db, "agencies", agencyId, "config", "widget"), {
         ...config, updatedAt: serverTimestamp(),
       }, { merge: true });
+      await updateAgency(agencyId, { allowedDomains: normalizeHostList(allowedDomains) });
       setSaved(true); setTimeout(() => setSaved(false), 3000);
     } catch (err) { console.error("Failed to save:", err); }
     finally { setSaving(false); }
@@ -406,15 +415,41 @@ export default function AgencyWidgetPage() {
               {copied ? <><CheckCircle2 size={12} /> {t("portal.widget.copied")}</> : <><Copy size={12} /> {t("portal.widget.copyEmbed")}</>}
             </button>
           </div>
-          {agency.allowedDomains && agency.allowedDomains.length > 0 && (
-            <div style={{ marginTop: 12, display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+          <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+            <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
               <Globe size={14} color={UI_COLORS.textMuted} />
-              <span style={{ fontSize: 12, color: UI_COLORS.textMuted }}>{t("portal.widget.allowedDomains")}:</span>
-              {agency.allowedDomains.map((d) => (
-                <code key={d} style={{ fontSize: 11, padding: "2px 6px", borderRadius: 4, background: "var(--bg-app)", color: "#10b981" }}>{d}</code>
+              <span style={{ fontSize: 12, color: UI_COLORS.textMuted }}>{t("portal.widget.allowedDomains")}</span>
+              {allowedDomains.map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => setAllowedDomains((prev) => prev.filter((item) => item !== d))}
+                  style={{ fontSize: 11, padding: "2px 6px", borderRadius: 4, background: "var(--bg-app)", color: "#10b981", border: "none", cursor: "pointer" }}
+                >
+                  {d} ×
+                </button>
               ))}
             </div>
-          )}
+            <div style={{ display: "flex", gap: 8 }}>
+              <input
+                value={domainDraft}
+                onChange={(e) => setDomainDraft(e.target.value)}
+                placeholder="feelinhealthy.com"
+                style={{ flex: 1, padding: "8px 10px", borderRadius: 6, border: `1px solid ${UI_COLORS.border}`, fontSize: 13 }}
+              />
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  const host = normalizeHost(domainDraft);
+                  if (!host) return;
+                  setAllowedDomains((prev) => normalizeHostList([...prev, host]));
+                  setDomainDraft("");
+                }}
+              >
+                Ekle
+              </Button>
+            </div>
+          </div>
         </SectionCard>
 
         {/* Widget Flow Preview */}
@@ -423,11 +458,11 @@ export default function AgencyWidgetPage() {
             {[
               { step: 1, label: t("portal.widget.flowWelcome"), desc: t("portal.widget.flowWelcomeDesc") },
               { step: 2, label: t("portal.widget.flowTreatment"), desc: t("portal.widget.flowTreatmentDesc") },
-              { step: 3, label: t("portal.widget.flowIntake"), desc: t("portal.widget.flowIntakeDesc") },
-              config.clinicRecommendationCards && { step: 4, label: t("portal.widget.flowClinics"), desc: t("portal.widget.flowClinicsDesc") },
-              config.priceRangeEnabled && { step: 5, label: t("portal.widget.flowPrice"), desc: t("portal.widget.flowPriceDesc") },
-              config.quoteRequestEnabled && { step: 6, label: t("portal.widget.flowQuote"), desc: t("portal.widget.flowQuoteDesc") },
-              config.consentBeforeQuote && { step: 7, label: t("portal.widget.flowConsent"), desc: t("portal.widget.flowConsentDesc") },
+              config.consentBeforeQuote !== false && { step: 3, label: t("portal.widget.flowConsent"), desc: t("portal.widget.flowConsentDesc") },
+              { step: 4, label: t("portal.widget.flowIntake"), desc: t("portal.widget.flowIntakeDesc") },
+              config.clinicRecommendationCards && { step: 5, label: t("portal.widget.flowClinics"), desc: t("portal.widget.flowClinicsDesc") },
+              config.priceRangeEnabled && { step: 6, label: t("portal.widget.flowPrice"), desc: t("portal.widget.flowPriceDesc") },
+              config.quoteRequestEnabled && { step: 7, label: t("portal.widget.flowQuote"), desc: t("portal.widget.flowQuoteDesc") },
             ].filter(Boolean).map((item: any) => (
               <div key={item.step} style={{
                 display: "flex", alignItems: "center", gap: 12, padding: "10px 14px",

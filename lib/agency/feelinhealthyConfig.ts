@@ -2,7 +2,7 @@
  * FeelinHealthy Curated Matching, Rules, and Intake Configuration
  * 
  * Rules:
- * 1. Guest users get max 2 curated clinics.
+ * 1. Guest users get the agency clinic limit (default 3) so they can compare clinics.
  * 2. Curated lists per branch & location (Section 6 matrix).
  * 3. Never ask for budget anywhere.
  * 4. Deterministic 3-group intake progression (Group 1 -> Group 2 -> Group 3).
@@ -23,13 +23,38 @@ import {
   getAgencyTravelDate,
   getAgencyTreatmentContext,
 } from "./agencySessionState";
+import { clinicMatchingCategories, formatCategoryLabel } from "./treatmentTaxonomy";
+import {
+  agencyTurnLocale,
+  isTurkishAgencyLocale,
+} from "./agencyConversationLocale";
+
+function usesEnglishFallbackCopy(locale?: string | null): boolean {
+  return !isTurkishAgencyLocale(locale);
+}
+
+function joinIntakeParts(parts: string[], locale: string): string {
+  if (parts.length <= 1) return parts[0] || "";
+  const last = parts[parts.length - 1];
+  const head = parts.slice(0, -1).join(", ");
+  if (locale === "tr") return `${head} ve ${last}`;
+  if (locale === "nl") return `${head} en ${last}`;
+  if (locale === "sv") return `${head} och ${last}`;
+  if (locale === "de") return `${head} und ${last}`;
+  return `${head} and ${last}`;
+}
 
 const CITY_DISPLAY_NAMES: Record<string, { tr: string; en: string }> = {
   istanbul: { tr: "İstanbul", en: "Istanbul" },
   izmir: { tr: "İzmir", en: "Izmir" },
   antalya: { tr: "Antalya", en: "Antalya" },
   ankara: { tr: "Ankara", en: "Ankara" },
+  fethiye: { tr: "Fethiye", en: "Fethiye" },
+  mugla: { tr: "Muğla (Marmaris / Bodrum)", en: "Muğla (Marmaris / Bodrum)" },
+  marmaris: { tr: "Marmaris", en: "Marmaris" },
+  bodrum: { tr: "Bodrum", en: "Bodrum" },
   kocaeli: { tr: "Kocaeli / Gebze", en: "Kocaeli / Gebze" },
+  any: { tr: "Fark etmez", en: "No preference" },
 };
 
 export function getCityDisplayName(city: string | null | undefined, locale: string = "tr"): string {
@@ -37,7 +62,14 @@ export function getCityDisplayName(city: string | null | undefined, locale: stri
   const key = city.toLowerCase();
   const names = CITY_DISPLAY_NAMES[key];
   if (!names) return city.charAt(0).toUpperCase() + city.slice(1);
-  return locale.toLowerCase().startsWith("en") ? names.en : names.tr;
+  if (isTurkishAgencyLocale(locale)) return names.tr;
+  if (key === "any") {
+    const lang = agencyTurnLocale(locale);
+    if (lang === "nl") return "Geen voorkeur";
+    if (lang === "sv") return "Ingen preferens";
+    if (lang === "de") return "Keine Präferenz";
+  }
+  return names.en;
 }
 
 /**
@@ -572,12 +604,12 @@ export const FEELINHEALTHY_CONFIG = {
   agencySlug: "feelinhealthy",
   agencyName: "FeelinHealthy",
   /** Max clinics shown to public guest users in recommendation cards. */
-  maxGuestClinics: 2,
+  maxGuestClinics: 3,
   /** Alias: guestVisibleClinicLimit === maxGuestClinics */
-  guestVisibleClinicLimit: 2,
+  guestVisibleClinicLimit: 3,
   /** Max clinics allowed in a single guest quote-comparison selection. */
-  guestQuoteClinicSelectionLimit: 2,
-  privacyNoticeUrl: "https://feelinhealthy.com/kvkk",
+  guestQuoteClinicSelectionLimit: 3,
+  privacyNoticeUrl: "https://www.feelinhealthy.com/kvkk",
   privacyNoticeLabelTr: "Aydınlatma metnini",
   privacyNoticeLabelEn: "privacy notice",
   placeholderTr: "İstanbul’da implant tedavisi yaptırmak istiyorum. Avrupa Yakası ve İngilizce destek benim için önemli.",
@@ -600,14 +632,17 @@ const ANATOLIAN_EXPLICIT_KEYWORDS = [
   "anadolu yakasi", "anadolu yakası", "anadoluyakasi", "anadoluyakası",
   "anatolian side", "anatolianside", "asian side", "asianside",
   "asya yakasi", "asya yakası", "anadolu'da", "anadoluda", "anadolu yakasında", "anadolu yakasinda",
-  "anatolian", "asian"
+  "anatolian", "asian",
+  "anatolische kant", "aziatische kant", "anatoliska sidan", "asiatiska sidan",
+  "anatolische seite", "asiatische seite"
 ];
 
 const EUROPEAN_EXPLICIT_KEYWORDS = [
   "avrupa yakasi", "avrupa yakası", "avrupayakasi", "avrupayakası",
   "european side", "europeanside",
   "avrupa'da", "avrupada", "avrupa yakasında", "avrupa yakasinda",
-  "european"
+  "european",
+  "europese kant", "europese zijde", "europeiska sidan", "europaische seite", "europäische seite"
 ];
 
 const ANATOLIAN_DISTRICT_KEYWORDS = [
@@ -667,8 +702,9 @@ export function resolveIstanbulSideFromText(rawText?: string | null): SideDetect
   else if (norm.includes("izmir")) city = "izmir";
   else if (norm.includes("antalya")) city = "antalya";
   else if (norm.includes("ankara")) city = "ankara";
+  else if (norm.includes("fethiye")) city = "fethiye";
   else if (norm.includes("alanya")) city = "antalya";
-  else if (norm.includes("bodrum")) city = "bodrum";
+  else if (norm.includes("bodrum") || norm.includes("marmaris") || norm.includes("mugla") || norm.includes("muğla")) city = "mugla";
   else if (norm.includes("bursa")) city = "bursa";
   else if (norm.includes("kocaeli") || norm.includes("gebze")) city = "kocaeli";
 
@@ -795,12 +831,49 @@ export function getAvailableCitiesForTreatment(
   }
 
   // Prefer a stable marketplace order: Istanbul first, then other TR hubs.
-  const preferredOrder = ["istanbul", "izmir", "antalya", "ankara", "kocaeli"];
-  return Array.from(byCity.values()).sort((a, b) => {
+  const destinationKeys = ["istanbul", "antalya", "izmir", "fethiye", "ankara", "mugla"];
+  if (availableClinics.length > 0) {
+    for (const cityKey of destinationKeys) {
+      if (byCity.has(cityKey)) continue;
+      const matchedCount = availableClinics.filter((c) => {
+        const cats = clinicMatchingCategories(c);
+        if (branchKey && branchKey !== "unknown" && !cats.includes(branchKey)) return false;
+        const rawCity = String(c.location?.city || "").toLowerCase();
+        if (cityKey === "istanbul") return rawCity.includes("istanbul") || rawCity.includes("i̇stanbul");
+        if (cityKey === "mugla") {
+          return rawCity.includes("mugla") || rawCity.includes("muğla") || rawCity.includes("marmaris") || rawCity.includes("bodrum");
+        }
+        return rawCity.includes(cityKey);
+      }).length;
+      if (matchedCount === 0) continue;
+      byCity.set(cityKey, {
+        city: cityKey,
+        displayName: getCityDisplayName(cityKey, locale),
+        displayNameTr: getCityDisplayName(cityKey, "tr"),
+        displayNameEn: getCityDisplayName(cityKey, "en"),
+        eligibleClinicCount: matchedCount,
+        requiresSideSelection: cityKey === "istanbul" && sideAvail.sideAvailability === "both",
+      });
+    }
+  }
+
+  const preferredOrder = ["istanbul", "antalya", "izmir", "fethiye", "ankara", "mugla", "kocaeli"];
+  const cities = Array.from(byCity.values()).sort((a, b) => {
     const ai = preferredOrder.indexOf(a.city);
     const bi = preferredOrder.indexOf(b.city);
     return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi);
   });
+  if (cities.length > 0) {
+    cities.push({
+      city: "any",
+      displayName: getCityDisplayName("any", locale),
+      displayNameTr: getCityDisplayName("any", "tr"),
+      displayNameEn: getCityDisplayName("any", "en"),
+      eligibleClinicCount: cities.reduce((sum, c) => sum + c.eligibleClinicCount, 0),
+      requiresSideSelection: false,
+    });
+  }
+  return cities;
 }
 
 export function getCitySelectionPrompt(
@@ -808,7 +881,7 @@ export function getCitySelectionPrompt(
   cities: AvailableCityOption[],
   locale: string = "tr"
 ): string {
-  const isEn = locale.toLowerCase().startsWith("en");
+  const isEn = usesEnglishFallbackCopy(locale);
   const branchKey = normalizeTreatmentBranch(rawBranch);
   const branchRule = FEELINHEALTHY_CURATED_RULES.find((b) => b.branchKey === branchKey);
   const treatmentLabel = isEn
@@ -851,7 +924,7 @@ export function getCityGuidanceSubtitle(
   locale: string = "tr",
   requiresSideSelection = false
 ): string {
-  const isEn = locale.toLowerCase().startsWith("en");
+  const isEn = usesEnglishFallbackCopy(locale);
   const key = String(city || "").toLowerCase();
   const mapTr: Record<string, string> = {
     istanbul: requiresSideSelection
@@ -882,7 +955,7 @@ export function getCitySelectionCard(
   cities: AvailableCityOption[],
   locale: string = "tr"
 ) {
-  const isEn = locale.toLowerCase().startsWith("en");
+  const isEn = usesEnglishFallbackCopy(locale);
   const message = getCitySelectionPrompt(rawBranch, cities, locale);
 
   return {
@@ -966,6 +1039,9 @@ export function decideFeelinHealthyLocationNextStep(
     : { city: null, side: null };
 
   let city = fromSelected.city || fromLast.city;
+  if (String(selectedCity || "").toLowerCase() === "any" || String(context.selectedCity || "").toLowerCase() === "any") {
+    city = "any";
+  }
   const side =
     (context.istanbul_side as LocationDecision["side"]) ||
     fromSelected.side ||
@@ -983,6 +1059,16 @@ export function decideFeelinHealthyLocationNextStep(
       treatmentBranch,
       city: null,
       side: null,
+      availableCities,
+    };
+  }
+
+  if (city === "any") {
+    return {
+      step: "ready",
+      treatmentBranch,
+      city: "any",
+      side: "any",
       availableCities,
     };
   }
@@ -1026,7 +1112,17 @@ export function decideFeelinHealthyLocationNextStep(
 }
 
 export function getTreatmentClarificationPrompt(locale: string = "tr"): string {
-  const isEn = locale.toLowerCase().startsWith("en");
+  const lang = agencyTurnLocale(locale);
+  if (lang === "nl") {
+    return "Ik heb uw gegevens tot nu toe genoteerd. Voor welke behandeling zoekt u? Bijvoorbeeld tandimplantaat, haartransplantatie, borstvergroting, IVF of oogbehandeling. Daarna kan ik klinieken tonen die bij uw criteria passen.";
+  }
+  if (lang === "sv") {
+    return "Jag har noterat dina uppgifter hittills. Vilken behandling söker du? Till exempel tandimplantat, hårtransplantation, bröstförstoring, IVF eller ögonbehandling. Därefter kan jag visa kliniker som matchar dina kriterier.";
+  }
+  if (lang === "de") {
+    return "Ich habe Ihre bisherigen Angaben notiert. Welche Behandlung suchen Sie? Zum Beispiel Zahnimplantat, Haartransplantation, Brustvergrößerung, IVF oder Augenbehandlung. Danach kann ich Kliniken zeigen, die zu Ihren Kriterien passen.";
+  }
+  const isEn = usesEnglishFallbackCopy(locale);
   return isEn
     ? "I've noted your details so far. Which treatment are you looking for? Natural wording is fine — e.g. dental implant, hair transplant, breast augmentation, IVF, or eye treatment. Once I know the treatment I'll match partner clinics for you."
     : "Şu ana kadar verdiğiniz bilgileri kaydettim. Hangi tedavi için bakıyorsunuz? Nasıl yazarsanız yazın yeterli — örneğin diş implantı, saç ekimi, meme büyütme, tüp bebek veya göz tedavisi. Tedaviyi netleştirince size uygun partner klinikleri getireceğim.";
@@ -1039,7 +1135,7 @@ export function getKnownTreatmentAcknowledgement(
 ): string | null {
   const category = String(rawCategory || "").trim();
   if (!category) return null;
-  const isEn = locale.toLowerCase().startsWith("en");
+  const isEn = usesEnglishFallbackCopy(locale);
   const branchKey = normalizeTreatmentBranch(category);
   const rule = FEELINHEALTHY_CURATED_RULES.find((b) => b.branchKey === branchKey);
   const fallbackTr: Record<string, string> = {
@@ -1064,9 +1160,16 @@ export function getKnownTreatmentAcknowledgement(
     cardiology: "cardiology",
     check_up: "check-up",
   };
-  const label = isEn
-    ? rule?.categoryNameEn || fallbackEn[branchKey] || category.replace(/_/g, " ")
-    : rule?.categoryNameTr || fallbackTr[branchKey] || category.replace(/_/g, " ");
+  const label = isTurkishAgencyLocale(locale)
+    ? rule?.categoryNameTr || fallbackTr[branchKey] || category.replace(/_/g, " ")
+    : formatCategoryLabel(branchKey !== "unknown" ? branchKey : category, locale) ||
+      rule?.categoryNameEn ||
+      fallbackEn[branchKey] ||
+      category.replace(/_/g, " ");
+  const lang = agencyTurnLocale(locale);
+  if (lang === "nl") return `Ik heb uw verzoek voor ${label} genoteerd.`;
+  if (lang === "sv") return `Jag har noterat din förfrågan om ${label}.`;
+  if (lang === "de") return `Ich habe Ihre Anfrage zu ${label} notiert.`;
   return isEn
     ? `I've noted your ${label} request.`
     : `${label} talebinizi not ettim.`;
@@ -1083,7 +1186,7 @@ export function getEmptyMatchProcessReply(params: {
   side?: string | null;
   supportedLocationLabels?: string[];
 }): string {
-  const isEn = (params.locale || "tr").toLowerCase().startsWith("en");
+  const isEn = usesEnglishFallbackCopy(params.locale);
   const alts = (params.supportedLocationLabels || []).filter(Boolean).slice(0, 3);
   const altText = alts.length
     ? isEn
@@ -1157,7 +1260,7 @@ export function buildEmptyMatchCityEscalation(params: {
   citySelectionCard: ReturnType<typeof getCitySelectionCard>;
   sessionContext: Record<string, any>;
 } | null {
-  const locale = (params.locale || "tr").toLowerCase().startsWith("en") ? "en" : "tr";
+  const locale = agencyTurnLocale(params.locale);
   const branchKey = String(normalizeTreatmentBranch(params.branchKey) || params.branchKey || "");
   const cities = getAvailableCitiesForTreatment(
     branchKey || params.branchKey,
@@ -1228,7 +1331,7 @@ export function getBranchIstanbulSideAvailability(rawBranch?: string | null): Br
       branchKey,
       sideAvailability: "both",
       availableSides: ["european", "anatolian"],
-      clarificationMessageTr: "İstanbul, Avrupa ve Anadolu Yakası olmak üzere iki ana bölgeye ayrılıyor. Konaklama planınıza ve ulaşım tercihinize göre doğru bölgedeki klinikleri önerebilmem için hangi yakayı tercih ettiğinizi netleştirebilir miyiz?",
+      clarificationMessageTr: "İstanbul, Avrupa ve Anadolu Yakası olmak üzere iki ana bölgeye ayrılıyor. Konaklama planınıza ve ulaşım tercihinize göre doğru bölgedeki klinikleri listeleyebilmem için hangi yakayı tercih ettiğinizi netleştirebilir miyiz?",
       clarificationMessageEn: "Istanbul is divided into two main areas: the European Side and the Anatolian Side. To recommend clinics in the most convenient location, could you tell me which side you prefer?",
       confirmActionTr: "Avrupa Yakası",
       confirmActionEn: "European Side",
@@ -1315,7 +1418,7 @@ export function getBranchIstanbulSideAvailability(rawBranch?: string | null): Br
     branchKey,
     sideAvailability: "both",
     availableSides: ["european", "anatolian"],
-    clarificationMessageTr: "İstanbul, Avrupa ve Anadolu Yakası olmak üzere iki ana bölgeye ayrılıyor. Size en uygun klinikleri önerebilmem için hangi yakayı tercih ettiğinizi netleştirebilir miyiz?",
+    clarificationMessageTr: "İstanbul, Avrupa ve Anadolu Yakası olmak üzere iki ana bölgeye ayrılıyor. Kriterlerinize uyan klinikleri listeleyebilmem için hangi yakayı tercih ettiğinizi netleştirebilir miyiz?",
     clarificationMessageEn: "Istanbul is divided into the European Side and the Anatolian Side. Which side do you prefer?",
     confirmActionTr: "Avrupa Yakası",
     confirmActionEn: "European Side",
@@ -1327,35 +1430,43 @@ export function getBranchIstanbulSideAvailability(rawBranch?: string | null): Br
 }
 
 export function getIstanbulSideClarificationCard(rawBranch?: string | null, locale: string = "tr") {
-  const isEn = locale.toLowerCase().startsWith("en");
+  const lang = agencyTurnLocale(locale);
+  const isTr = lang === "tr";
   const avail = getBranchIstanbulSideAvailability(rawBranch);
+  const bothMessages: Record<string, string> = {
+    tr: avail.clarificationMessageTr,
+    en: avail.clarificationMessageEn,
+    nl: "Istanbul is verdeeld in de Europese en de Anatolische kant. Welke kant heeft uw voorkeur?",
+    sv: "Istanbul är uppdelat i den europeiska och den anatoliska sidan. Vilken sida föredrar du?",
+    de: "Istanbul ist in die europäische und die anatolische Seite geteilt. Welche Seite bevorzugen Sie?",
+  };
 
   if (avail.sideAvailability === "both") {
     return {
       type: "side_clarification",
-      title: isEn ? "Istanbul Side Selection" : "İstanbul Yaka Tercihi",
-      message: isEn ? avail.clarificationMessageEn : avail.clarificationMessageTr,
+      title: isTr ? "İstanbul Yaka Tercihi" : lang === "nl" ? "Keuze van de kant in Istanbul" : lang === "sv" ? "Val av sida i Istanbul" : lang === "de" ? "Seitenwahl in Istanbul" : "Istanbul Side Selection",
+      message: bothMessages[lang] || avail.clarificationMessageEn,
       options: [
         {
           id: "european",
           side: "european",
-          title: isEn ? "European Side (Avrupa Yakası)" : "Avrupa Yakası",
-          subtitle: isEn ? "Near Istanbul Airport (IST), Taksim, Şişli, Mecidiyeköy" : "İstanbul Havalimanı (IST), Taksim, Şişli, Mecidiyeköy yakınları",
-          badge: isEn ? "Central & Tourist Hub" : "Turistik & Ulaşım Merkezi",
+          title: isTr ? "Avrupa Yakası" : lang === "nl" ? "Europese kant (Avrupa Yakası)" : lang === "sv" ? "Europeiska sidan (Avrupa Yakası)" : lang === "de" ? "Europäische Seite (Avrupa Yakası)" : "European Side (Avrupa Yakası)",
+          subtitle: isTr ? "İstanbul Havalimanı (IST), Taksim, Şişli, Mecidiyeköy yakınları" : "Near Istanbul Airport (IST), Taksim, Şişli, Mecidiyeköy",
+          badge: isTr ? "Turistik & Ulaşım Merkezi" : "Central & Tourist Hub",
         },
         {
           id: "anatolian",
           side: "anatolian",
-          title: isEn ? "Anatolian / Asian Side (Anadolu Yakası)" : "Anadolu Yakası",
-          subtitle: isEn ? "Near Sabiha Gökçen Airport (SAW), Kadıköy, Çamlıca, Kurtköy" : "Sabiha Gökçen Havalimanı (SAW), Kadıköy, Çamlıca, Kurtköy yakınları",
-          badge: isEn ? "Quiet & Modern Centers" : "Sakin & Modern Merkezler",
+          title: isTr ? "Anadolu Yakası" : lang === "nl" ? "Anatolische / Aziatische kant (Anadolu Yakası)" : lang === "sv" ? "Anatoliska / asiatiska sidan (Anadolu Yakası)" : lang === "de" ? "Anatolische / asiatische Seite (Anadolu Yakası)" : "Anatolian / Asian Side (Anadolu Yakası)",
+          subtitle: isTr ? "Sabiha Gökçen Havalimanı (SAW), Kadıköy, Çamlıca, Kurtköy yakınları" : "Near Sabiha Gökçen Airport (SAW), Kadıköy, Çamlıca, Kurtköy",
+          badge: isTr ? "Sakin & Modern Merkezler" : "Quiet & Modern Centers",
         },
         {
           id: "unsure",
           side: "unsure",
-          title: isEn ? "I'm Not Sure / Help Me Choose" : "Emin Değilim / Bana Yardımcı Ol",
-          subtitle: isEn ? "Select based on my airport or accommodation" : "Havaalanıma veya konaklama yerime göre öner",
-          badge: isEn ? "Guided Matching" : "Rehberli Eşleştirme",
+          title: isTr ? "Emin Değilim / Bana Yardımcı Ol" : lang === "nl" ? "Ik weet het niet / Help me kiezen" : lang === "sv" ? "Jag är osäker / Hjälp mig välja" : lang === "de" ? "Ich bin unsicher / Helfen Sie mir" : "I'm Not Sure / Help Me Choose",
+          subtitle: isTr ? "Havaalanıma veya konaklama yerime göre göster" : "Select based on my airport or accommodation",
+          badge: isTr ? "Rehberli Eşleştirme" : "Guided Matching",
         },
       ],
     };
@@ -1363,6 +1474,7 @@ export function getIstanbulSideClarificationCard(rawBranch?: string | null, loca
 
   // Single side branches (IVF, Cardiology, Check-up, Eye)
   const singleSide = avail.availableSides[0];
+  const isEn = !isTr;
   return {
     type: "branch_side_confirm",
     branchKey: avail.branchKey,
@@ -1375,7 +1487,7 @@ export function getIstanbulSideClarificationCard(rawBranch?: string | null, loca
         side: singleSide,
         action: "confirm",
         title: isEn ? avail.confirmActionEn : avail.confirmActionTr,
-        badge: isEn ? "Recommended" : "Önerilen Seçenek",
+        badge: isEn ? "Available for this treatment" : "Bu tedavi için geçerli",
       },
       {
         id: "explore_other_cities",
@@ -1389,7 +1501,7 @@ export function getIstanbulSideClarificationCard(rawBranch?: string | null, loca
 }
 
 export function getSideGuidancePrompt(airportOrDistrictCue?: string | null, locale: string = "tr"): string {
-  const isEn = locale.toLowerCase().startsWith("en");
+  const isEn = usesEnglishFallbackCopy(locale);
 
   if (airportOrDistrictCue) {
     const norm = normalizeLocString(airportOrDistrictCue);
@@ -1430,7 +1542,7 @@ export function getSideGuidancePrompt(airportOrDistrictCue?: string | null, loca
 }
 
 export function formatClinicCardLocation(clinic: any, locale: string = "tr"): string {
-  const isEn = locale.toLowerCase().startsWith("en");
+  const isEn = usesEnglishFallbackCopy(locale);
   const cName = (clinic.clinicName || "").toLowerCase();
   const cSlug = (clinic.clinicSlug || clinic.id || "").toLowerCase();
   const rawCity = (clinic.location?.city || "").toLowerCase();
@@ -1469,11 +1581,20 @@ export function formatClinicCardLocation(clinic: any, locale: string = "tr"): st
     districtSubtitle = clinic.location.district;
   }
 
+  const lang = agencyTurnLocale(locale);
+  const sideLabels: Record<string, { anatolian: string; european: string }> = {
+    tr: { anatolian: "Lokasyon: İstanbul, Anadolu Yakası", european: "Lokasyon: İstanbul, Avrupa Yakası" },
+    en: { anatolian: "Location: Istanbul, Anatolian Side", european: "Location: Istanbul, European Side" },
+    nl: { anatolian: "Locatie: Istanbul, Anatolische kant", european: "Locatie: Istanbul, Europese kant" },
+    sv: { anatolian: "Plats: Istanbul, anatoliska sidan", european: "Plats: Istanbul, europeiska sidan" },
+    de: { anatolian: "Lage: Istanbul, anatolische Seite", european: "Lage: Istanbul, europäische Seite" },
+  };
+  const labels = sideLabels[lang] || sideLabels.en;
   if (side === "anatolian") {
-    const base = isEn ? "Location: Istanbul, Anatolian Side" : "Lokasyon: İstanbul, Anadolu Yakası";
+    const base = labels.anatolian;
     return districtSubtitle ? `${base} • ${districtSubtitle}` : base;
   } else {
-    const base = isEn ? "Location: Istanbul, European Side" : "Lokasyon: İstanbul, Avrupa Yakası";
+    const base = labels.european;
     return districtSubtitle ? `${base} • ${districtSubtitle}` : base;
   }
 }
@@ -1725,7 +1846,7 @@ export function getCuratedClinicsForFeelinHealthy(
   for (const c of availableClinics) {
     if (allEligibleClinics.some((e) => e.id === c.id)) continue;
     const cCity = (c.location?.city || "").toLowerCase();
-    const cCats = (c.treatmentCategories || []).map((t: string) => t.toLowerCase());
+    const cCats = clinicMatchingCategories(c);
     if (cCats.includes(branchKey) && (!matchedLocRule.city || cCity.includes(matchedLocRule.city))) {
       allEligibleClinics.push(c);
     }
@@ -1796,20 +1917,27 @@ export function isReadyForClinicMatching(context: {
 }
 
 export function getClinicMatchingReadyReply(locale: string = "tr", clinicCount: number = 2): string {
-  const isEn = locale.toLowerCase().startsWith("en");
+  const lang = locale.toLowerCase().slice(0, 2);
   if (clinicCount <= 0) {
-    return isEn
-      ? "There is no healthcare provider we can show directly for these criteria. If you like, we can review a nearby area together."
-      : "Bu kriterlerde doğrudan gösterebileceğimiz bir sağlık kuruluşu bulunmuyor. Dilerseniz yakın bir bölgeyi birlikte değerlendirebiliriz.";
+    if (lang === "en") return "There is no healthcare provider we can show directly for these criteria. If you like, we can review a nearby area together.";
+    if (lang === "de") return "Für diese Kriterien können wir derzeit keine Einrichtung zeigen. Wenn Sie möchten, prüfen wir gemeinsam eine nahegelegene Region.";
+    if (lang === "nl") return "Voor deze criteria kunnen we nu geen instelling tonen. Als u wilt, bekijken we samen een nabijgelegen regio.";
+    if (lang === "sv") return "För dessa kriterier kan vi inte visa någon klinik just nu. Om du vill kan vi titta på ett närliggande område tillsammans.";
+    return "Bu kriterlerde doğrudan gösterebileceğimiz bir sağlık kuruluşu bulunmuyor. Dilerseniz yakın bir bölgeyi birlikte değerlendirebiliriz.";
   }
-  if (clinicCount === 1) {
-    return isEn
-      ? "Thank you. I’ve prepared one healthcare provider that matches your preferences."
-      : "Teşekkürler. Tercihlerinize uygun bir sağlık kuruluşunu hazırladım.";
+  if (lang === "en") {
+    return "These clinics match your criteria. You can compare them and request quotes.";
   }
-  return isEn
-    ? "Thank you. I’ve prepared two healthcare providers that match your preferences."
-    : "Teşekkürler. Tercihlerinize uygun iki sağlık kuruluşunu hazırladım.";
+  if (lang === "de") {
+    return "Diese Kliniken entsprechen Ihren Kriterien. Sie können sie vergleichen und Angebote anfordern.";
+  }
+  if (lang === "nl") {
+    return "Deze klinieken voldoen aan uw criteria. U kunt ze vergelijken en offertes aanvragen.";
+  }
+  if (lang === "sv") {
+    return "De här klinikerna matchar dina kriterier. Du kan jämföra dem och begära offerter.";
+  }
+  return "Kriterlerinize uyan klinikler. Karşılaştırıp teklif isteyebilirsiniz.";
 }
 
 /**
@@ -1960,7 +2088,7 @@ const GROUP3_EXAMPLE = {
 
 /** Picks a predefined Group 1 example. Never uses patient or session data. */
 export function pickStaticGroup1Example(locale: string = "tr"): string {
-  const isEn = locale.toLowerCase().startsWith("en");
+  const isEn = usesEnglishFallbackCopy(locale);
   const pick = GROUP1_EXAMPLE_POOL[Math.floor(Math.random() * GROUP1_EXAMPLE_POOL.length)];
   return isEn ? pick.en : pick.tr;
 }
@@ -1970,36 +2098,74 @@ export function getGroupIntakePrompt(
   context: any,
   locale: string = "tr"
 ): string {
-  const isEn = locale.toLowerCase().startsWith("en");
+  const isEn = usesEnglishFallbackCopy(locale);
   const missing = status.missingFieldsInCurrentGroup;
 
   if (status.currentGroup === 1) {
     const example = pickStaticGroup1Example(locale);
     const name = context.patientName ? String(context.patientName).split(" ")[0] : "";
     const greetingTr = name ? `Teşekkür ederim ${name}. ` : "";
-    const greetingEn = name ? `Thank you, ${name}. ` : "";
+    const greetingLang = agencyTurnLocale(locale);
+    const greetingEn = name
+      ? greetingLang === "nl"
+        ? `Dank u, ${name}. `
+        : greetingLang === "sv"
+          ? `Tack, ${name}. `
+          : greetingLang === "de"
+            ? `Danke, ${name}. `
+            : `Thank you, ${name}. `
+      : "";
 
     // Ask only for what is still missing — patients need not restate everything.
     if (missing.length > 0 && missing.length < 3) {
-      const partsTr: string[] = [];
-      const partsEn: string[] = [];
+      const lang = agencyTurnLocale(locale);
+      const parts: string[] = [];
       if (missing.includes("patientName")) {
-        partsTr.push("adınızı ve soyadınızı");
-        partsEn.push("your first and last name");
+        parts.push(
+          lang === "tr" ? "adınızı ve soyadınızı"
+            : lang === "nl" ? "uw voornaam en achternaam"
+            : lang === "sv" ? "ditt förnamn och efternamn"
+            : lang === "de" ? "Ihren Vor- und Nachnamen"
+            : "your first and last name"
+        );
       }
       if (missing.includes("patientGender")) {
-        partsTr.push("cinsiyetinizi");
-        partsEn.push("your gender");
+        parts.push(
+          lang === "tr" ? "cinsiyetinizi"
+            : lang === "nl" ? "uw geslacht"
+            : lang === "sv" ? "ditt kön"
+            : lang === "de" ? "Ihr Geschlecht"
+            : "your gender"
+        );
       }
       if (missing.includes("patientAge")) {
-        partsTr.push("yaşınızı");
-        partsEn.push("your age");
+        parts.push(
+          lang === "tr" ? "yaşınızı"
+            : lang === "nl" ? "uw leeftijd"
+            : lang === "sv" ? "din ålder"
+            : lang === "de" ? "Ihr Alter"
+            : "your age"
+        );
       }
-      return isEn
-        ? `${greetingEn}Could you share ${partsEn.join(" and ")}? Any natural wording is fine.`
-        : `${greetingTr}${partsTr.join(" ve ")} paylaşabilir misiniz? Nasıl yazarsanız yazın, yeterli.`;
+      const joined = joinIntakeParts(parts, lang);
+      if (lang === "nl") return `${greetingEn}Kunt u ${joined} delen? Elke natuurlijke formulering is goed.`;
+      if (lang === "sv") return `${greetingEn}Kan du dela ${joined}? Naturlig formulering räcker.`;
+      if (lang === "de") return `${greetingEn}Können Sie ${joined} teilen? Jede natürliche Formulierung reicht.`;
+      return lang === "tr"
+        ? `${greetingTr}${joined} paylaşabilir misiniz? Nasıl yazarsanız yazın, yeterli.`
+        : `${greetingEn}Could you share ${joined}? Any natural wording is fine.`;
     }
 
+    const lang = agencyTurnLocale(locale);
+    if (lang === "nl") {
+      return `Kunt u uw voornaam, achternaam, geslacht en leeftijd delen? Elke natuurlijke formulering is goed — bijvoorbeeld: "${example}".`;
+    }
+    if (lang === "sv") {
+      return `Kan du dela ditt förnamn, efternamn, kön och ålder? Naturlig formulering räcker — till exempel: "${example}".`;
+    }
+    if (lang === "de") {
+      return `Können Sie Ihren Vornamen, Nachnamen, Ihr Geschlecht und Ihr Alter teilen? Jede natürliche Formulierung reicht — zum Beispiel: "${example}".`;
+    }
     return isEn
       ? `Could you share your first name, surname, gender and age? Any natural wording is fine — for example: "${example}".`
       : `Adınızı, soyadınızı, cinsiyetinizi ve yaşınızı paylaşabilir misiniz? Nasıl yazarsanız yazın yeterli — isterseniz örnek: "${example}".`;
@@ -2008,41 +2174,92 @@ export function getGroupIntakePrompt(
   if (status.currentGroup === 2) {
     const name = context.patientName ? context.patientName.split(" ")[0] : "";
     const greetingTr = name ? `Teşekkürler ${name}. ` : "";
-    const greetingEn = name ? `Thank you, ${name}. ` : "";
+    const greetingLang = agencyTurnLocale(locale);
+    const greetingEn = name
+      ? greetingLang === "nl"
+        ? `Dank u, ${name}. `
+        : greetingLang === "sv"
+          ? `Tack, ${name}. `
+          : greetingLang === "de"
+            ? `Danke, ${name}. `
+            : `Thank you, ${name}. `
+      : "";
     const example = isEn ? GROUP2_EXAMPLE.en : GROUP2_EXAMPLE.tr;
 
     if (missing.length === 3) {
+      const lang = agencyTurnLocale(locale);
+      if (lang === "nl") {
+        return `${greetingEn}Kunt u uw e-mailadres, telefoonnummer en het land (of de stad) waar u woont delen? Bijvoorbeeld: ${example}.`;
+      }
+      if (lang === "sv") {
+        return `${greetingEn}Kan du dela din e-post, ditt telefonnummer och landet (eller staden) där du bor? Till exempel: ${example}.`;
+      }
+      if (lang === "de") {
+        return `${greetingEn}Können Sie Ihre E-Mail-Adresse, Telefonnummer und das Land (oder die Stadt) nennen, in dem Sie leben? Zum Beispiel: ${example}.`;
+      }
       return isEn
         ? `${greetingEn}Could you share your email, phone number and the country (or city) you live in? Natural wording is fine — e.g. ${example}.`
         : `${greetingTr}E-posta, telefon ve yaşadığınız ülke (veya şehir) bilgisini paylaşabilir misiniz? Nasıl yazarsanız yazın yeterli — isterseniz: ${example}.`;
     }
 
-    const partsTr: string[] = [];
-    const partsEn: string[] = [];
+    const lang = agencyTurnLocale(locale);
+    const parts: string[] = [];
     if (missing.includes("patientEmail")) {
-      partsTr.push("e-posta adresinizi");
-      partsEn.push("your email address");
+      parts.push(
+        lang === "tr" ? "e-posta adresinizi"
+          : lang === "nl" ? "uw e-mailadres"
+          : lang === "sv" ? "din e-postadress"
+          : lang === "de" ? "Ihre E-Mail-Adresse"
+          : "your email address"
+      );
     }
     if (missing.includes("patientPhone")) {
-      partsTr.push("telefon numaranızı");
-      partsEn.push("your phone number");
+      parts.push(
+        lang === "tr" ? "telefon numaranızı"
+          : lang === "nl" ? "uw telefoonnummer"
+          : lang === "sv" ? "ditt telefonnummer"
+          : lang === "de" ? "Ihre Telefonnummer"
+          : "your phone number"
+      );
     }
     if (missing.includes("patientCountry")) {
-      partsTr.push("yaşadığınız ülkeyi veya şehri");
-      partsEn.push("the country or city you live in");
+      parts.push(
+        lang === "tr" ? "yaşadığınız ülkeyi veya şehri"
+          : lang === "nl" ? "het land of de stad waar u woont"
+          : lang === "sv" ? "landet eller staden där du bor"
+          : lang === "de" ? "das Land oder die Stadt, in der Sie leben"
+          : "the country or city you live in"
+      );
     }
-
-    return isEn
-      ? `${greetingEn}Could you share ${partsEn.join(" and ")}? A short natural answer is enough.`
-      : `${greetingTr}${partsTr.join(" ve ")} paylaşabilir misiniz? Kısa ve doğal bir cevap yeterli.`;
+    const joined = joinIntakeParts(parts, lang);
+    if (lang === "nl") return `${greetingEn}Kunt u ${joined} delen? Een kort natuurlijk antwoord is genoeg.`;
+    if (lang === "sv") return `${greetingEn}Kan du dela ${joined}? Ett kort naturligt svar räcker.`;
+    if (lang === "de") return `${greetingEn}Können Sie ${joined} teilen? Eine kurze natürliche Antwort reicht.`;
+    return lang === "tr"
+      ? `${greetingTr}${joined} paylaşabilir misiniz? Kısa ve doğal bir cevap yeterli.`
+      : `${greetingEn}Could you share ${joined}? A short natural answer is enough.`;
   }
 
   if (status.currentGroup === 3) {
+    const lang = agencyTurnLocale(locale);
+    if (lang === "nl") {
+      return `Wanneer denkt u te reizen voor de behandeling? Een globale periode is voldoende — bijvoorbeeld volgende maand, deze zomer of ${GROUP3_EXAMPLE.en}.`;
+    }
+    if (lang === "sv") {
+      return `När tänker du resa för behandlingen? En ungefärlig period räcker — till exempel nästa månad, i sommar eller ${GROUP3_EXAMPLE.en}.`;
+    }
+    if (lang === "de") {
+      return `Wann möchten Sie zur Behandlung reisen? Ein ungefährer Zeitraum reicht — zum Beispiel nächsten Monat, diesen Sommer oder ${GROUP3_EXAMPLE.en}.`;
+    }
     return isEn
       ? `When are you thinking of travelling for treatment? An approximate period is fine — e.g. next month, this summer, or ${GROUP3_EXAMPLE.en}.`
       : `Tedavi için ne zaman gelmeyi düşünüyorsunuz? Yaklaşık bir dönem yeterli — örneğin önümüzdeki ay, bu yaz veya ${GROUP3_EXAMPLE.tr}.`;
   }
 
+  const doneLang = agencyTurnLocale(locale);
+  if (doneLang === "nl") return "Alle vereiste gegevens zijn ontvangen. Ik maak nu uw offerteaanvraag aan.";
+  if (doneLang === "sv") return "Alla nödvändiga uppgifter är mottagna. Jag skapar nu din offertförfrågan.";
+  if (doneLang === "de") return "Alle erforderlichen Angaben sind eingegangen. Ich erstelle jetzt Ihre Angebotsanfrage.";
   return isEn
     ? "All required details have been received. Creating your quote request now."
     : "Tüm gerekli bilgiler alındı. Teklif talebiniz oluşturuluyor.";
@@ -2056,7 +2273,7 @@ export function getUnsupportedLocationPrompt(
   supportedLocations: CuratedLocationRule[],
   locale: string = "tr"
 ): string {
-  const isEn = locale.toLowerCase().startsWith("en");
+  const isEn = usesEnglishFallbackCopy(locale);
   const branchRule = FEELINHEALTHY_CURATED_RULES.find(b => b.branchKey === branchKey);
   const branchName = isEn
     ? (branchRule?.categoryNameEn || "this treatment")
@@ -2086,16 +2303,37 @@ export function calculateAdditionalCountAndConversion(
   registrationUrl: string;
 } {
   const additionalCount = Math.max(0, totalEligible - displayedCount);
-  const isEn = locale.toLowerCase().startsWith("en");
-  const shown = Math.max(1, displayedCount || FEELINHEALTHY_CONFIG.maxGuestClinics || 2);
+  const lang = agencyTurnLocale(locale);
+  const shown = Math.max(1, displayedCount || FEELINHEALTHY_CONFIG.maxGuestClinics || 3);
+  const conversionByLang: Record<string, { message: string; cta: string }> = {
+    tr: {
+      message: `FeelinHealthy yapay zeka asistanı, kriterlerinize uyan anlaşmalı kliniklerden şu an ${shown} klinik listeliyor. Karşılaştırıp teklif isteyebilirsiniz. Tüm uygun sağlık kuruluşlarından teklif alıp seçenekleri karşılaştırmak için sağ üstteki Kayıt Ol butonuyla ücretsiz üye olabilirsiniz.`,
+      cta: "Daha Fazla Teklif Al",
+    },
+    en: {
+      message: `The FeelinHealthy AI assistant is currently listing ${shown} clinics from our partner network that match your criteria. You can compare them and request quotes. Create a free account with the Sign Up button in the top-right corner to request quotes from all matching providers and compare your options.`,
+      cta: "Get More Quotes",
+    },
+    nl: {
+      message: `De FeelinHealthy AI-assistent toont nu ${shown} klinieken uit ons partnernetwerk die bij uw criteria passen. U kunt ze vergelijken en offertes aanvragen. Maak een gratis account aan met de knop Registreren rechtsboven om offertes van alle passende klinieken te ontvangen.`,
+      cta: "Meer offertes",
+    },
+    sv: {
+      message: `FeelinHealthy AI-assistenten visar just nu ${shown} kliniker från vårt partnernätverk som matchar dina kriterier. Du kan jämföra dem och begära offerter. Skapa ett gratis konto med knappen Registrera uppe till höger för att begära offerter från alla matchande kliniker.`,
+      cta: "Fler offerter",
+    },
+    de: {
+      message: `Der FeelinHealthy-KI-Assistent zeigt derzeit ${shown} Kliniken aus unserem Partnernetzwerk, die Ihren Kriterien entsprechen. Sie können sie vergleichen und Angebote anfordern. Erstellen Sie oben rechts über Registrieren ein kostenloses Konto, um Angebote aller passenden Kliniken zu erhalten.`,
+      cta: "Weitere Angebote",
+    },
+  };
+  const copy = conversionByLang[lang] || conversionByLang.en;
 
   return {
     additionalCount,
     hasConversionOffer: additionalCount > 0,
-    conversionMessage: isEn
-      ? `The FeelinHealthy AI assistant is currently showing ${shown} clinic suggestions from our partner network for your treatment. Create a free account with the Sign Up button in the top-right corner to request quotes from all matching providers and compare your options.`
-      : `FeelinHealthy yapay zeka asistanı, tedavinize uygun anlaşmalı kliniklerden şu an ${shown} öneri sunuyor. Tüm uygun sağlık kuruluşlarından teklif alıp seçenekleri karşılaştırmak için sağ üstteki Kayıt Ol butonuyla ücretsiz üye olabilirsiniz.`,
-    ctaText: isEn ? "Get More Quotes" : "Daha Fazla Teklif Al",
+    conversionMessage: copy.message,
+    ctaText: copy.cta,
     registrationUrl: FEELINHEALTHY_CONFIG.registrationUrl,
   };
 }

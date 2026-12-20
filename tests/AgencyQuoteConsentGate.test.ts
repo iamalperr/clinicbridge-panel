@@ -58,6 +58,7 @@ vi.mock("../lib/services/leadSubmissionService", () => ({
 vi.mock("../lib/services/agencyNotificationService", () => ({
   scheduleAndProcessAgencyLeadNotification: (agencyId: string, leadId: string) =>
     mockScheduleAgency(agencyId, leadId),
+  notifyClinicsOfQuoteRequest: async () => undefined,
 }));
 
 vi.mock("../lib/services/patientNotificationService", () => ({

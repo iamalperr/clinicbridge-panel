@@ -2,7 +2,12 @@ import type { LeadStatus } from "../types/agency";
 import { LEAD_STATUSES } from "../types/agency";
 
 /** UI action keys on the agency lead detail page. */
-export type LeadStatusActionKey = "contacted" | "converted" | "lost";
+export type LeadStatusActionKey =
+  | "contacted"
+  | "converted"
+  | "treatment_completed"
+  | "commission_invoiced"
+  | "lost";
 
 /**
  * Canonical mapping from portal action buttons → backend LeadStatus.
@@ -25,6 +30,16 @@ export const LEAD_STATUS_ACTIONS: Record<
     status: "converted",
     historyNote: { tr: "Onaylandı / Dönüştürüldü", en: "Approved / converted" },
     buttonLabel: { tr: "Onaylandı / Dönüştürüldü", en: "Approved / Converted" },
+  },
+  treatment_completed: {
+    status: "treatment_completed",
+    historyNote: { tr: "Tedavi yapıldı", en: "Treatment completed" },
+    buttonLabel: { tr: "Tedavi Yapıldı", en: "Treatment Completed" },
+  },
+  commission_invoiced: {
+    status: "commission_invoiced",
+    historyNote: { tr: "Komisyon faturalandı", en: "Commission invoiced" },
+    buttonLabel: { tr: "Komisyon Faturalandı", en: "Commission Invoiced" },
   },
   lost: {
     status: "lost",

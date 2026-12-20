@@ -14,6 +14,8 @@ describe("Agency lead status update mapping", () => {
     expect(LEAD_STATUS_ACTIONS.contacted.status).toBe("clinic_contacted");
     expect(LEAD_STATUS_ACTIONS.converted.status).toBe("converted");
     expect(LEAD_STATUS_ACTIONS.lost.status).toBe("lost");
+    expect(LEAD_STATUS_ACTIONS.treatment_completed.status).toBe("treatment_completed");
+    expect(LEAD_STATUS_ACTIONS.commission_invoiced.status).toBe("commission_invoiced");
   });
 
   it("uses localized history notes separate from machine status", () => {

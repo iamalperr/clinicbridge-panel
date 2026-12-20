@@ -29,7 +29,7 @@ export function resolveAgencyClinicSelectionLimit(params: {
   const isFeelinHealthy =
     String(params.agencySlug || "").toLowerCase() === "feelinhealthy";
   if (isFeelinHealthy) {
-    return Math.max(1, Number(params.guestQuoteLimit || 2));
+    return Math.max(1, Number(params.guestQuoteLimit || params.settingsMaxClinics || 3));
   }
   const fromMatching = Number(params.matchingMaxClinics || 0);
   if (fromMatching > 0) return fromMatching;

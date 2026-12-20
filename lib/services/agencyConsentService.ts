@@ -38,6 +38,8 @@ export interface AgencyConsentRecord {
   consentVersion: string;
   locale: string;
   source: ConsentSource;
+  consentText?: string | null;
+  privacyUrl?: string | null;
   acceptedAt?: string | null;
   declinedAt?: string | null;
   revokedAt?: string | null;
@@ -162,7 +164,8 @@ export async function saveConsentRecord(
   status: ConsentStatus,
   version: string,
   locale: string,
-  source: ConsentSource = "agency_widget"
+  source: ConsentSource = "agency_widget",
+  extras?: { consentText?: string | null; privacyUrl?: string | null; leadId?: string | null }
 ): Promise<AgencyConsentRecord | null> {
   const db = getAdminDb();
   if (!db) return null;
@@ -187,6 +190,9 @@ export async function saveConsentRecord(
     consentVersion,
     locale,
     source,
+    consentText: extras?.consentText || null,
+    privacyUrl: extras?.privacyUrl || null,
+    leadId: extras?.leadId || null,
     updatedAt: now,
   };
 

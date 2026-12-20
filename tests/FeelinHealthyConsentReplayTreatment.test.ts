@@ -21,6 +21,8 @@ describe("FeelinHealthy: remember first command after KVKK consent", () => {
   it("infers aesthetic intent from natural clinic-search phrasing", () => {
     expect(inferTreatmentFromText("estetik kliniği arıyorum")).toBe("aesthetic_surgery");
     expect(inferTreatmentFromText("saç ekimi yaptırmak istiyorum")).toBe("hair_transplant");
+    expect(inferTreatmentFromText("Ik wil een haartransplantatie in Istanbul")).toBe("hair_transplant");
+    expect(inferTreatmentFromText("Jag vill ha en hårtransplantation i Istanbul")).toBe("hair_transplant");
   });
 
   it("persists inferred treatment onto session via ensureTreatmentFromPending", () => {

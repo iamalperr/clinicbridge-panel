@@ -8,7 +8,7 @@ import {
 } from "@/lib/utils/privacyNotice";
 
 export interface PrivacyConsentCardProps {
-  lang: "tr" | "en";
+  lang: string;
   agencyConfig?: any;
   structuredConsent?: Partial<StructuredConsentData>;
   privacyNoticeUrl?: string;
@@ -20,6 +20,18 @@ export interface PrivacyConsentCardProps {
   primaryColor?: string;
   navyColor?: string;
   borderColor?: string;
+}
+
+function consentActionLabel(lang: string, action: "accept" | "decline"): string {
+  const code = String(lang || "tr").toLowerCase().slice(0, 2);
+  const labels: Record<string, { accept: string; decline: string }> = {
+    tr: { accept: "Kabul Ediyorum", decline: "Reddediyorum" },
+    en: { accept: "I Accept", decline: "I Decline" },
+    de: { accept: "Ich stimme zu", decline: "Ich lehne ab" },
+    nl: { accept: "Ik ga akkoord", decline: "Ik weiger" },
+    sv: { accept: "Jag godkänner", decline: "Jag avböjer" },
+  };
+  return (labels[code] || labels.en)[action];
 }
 
 export const PrivacyConsentCard: React.FC<PrivacyConsentCardProps> = ({
@@ -122,7 +134,7 @@ export const PrivacyConsentCard: React.FC<PrivacyConsentCardProps> = ({
               transition: "opacity 0.2s ease"
             }}
           >
-            {lang === "tr" ? "Kabul Ediyorum" : "I Accept"}
+            {consentActionLabel(lang, "accept")}
           </button>
           <button
             type="button"
@@ -145,7 +157,7 @@ export const PrivacyConsentCard: React.FC<PrivacyConsentCardProps> = ({
               transition: "opacity 0.2s ease"
             }}
           >
-            {lang === "tr" ? "Reddediyorum" : "I Decline"}
+            {consentActionLabel(lang, "decline")}
           </button>
         </div>
       )}

@@ -170,6 +170,19 @@ describe("FeelinHealthy Group 1 intake regression", () => {
       expect(extract("Adım Can Yılmaz").patientName).toBe("Can Yılmaz");
     });
 
+    it("accepts a Dutch name with a surname particle", () => {
+      const extracted = SlotExtractor.extractSlots(
+        "Mijn naam is Anna de Vries, vrouw, 34",
+        {},
+        "nl",
+        "Europe/Istanbul",
+        "patientName"
+      ).extracted;
+      expect(extracted.patientName).toBe("Anna de Vries");
+      expect(extracted.patientAge).toBe(34);
+      expect(extracted.patientGender).toBe("female");
+    });
+
     it("accepts a bare name while Group 1 is open", () => {
       expect(extractDuringGroup1("Can Yılmaz").patientName).toBe("Can Yılmaz");
     });

@@ -616,7 +616,7 @@
       "flowTreatmentDesc": "AI identifies treatment category from natural language",
       "flowIntake": "Intake Questions",
       "flowIntakeDesc": "AI asks category-specific questions (location, date, budget)",
-      "flowClinics": "Clinic Recommendations",
+      "flowClinics": "Clinics matching your criteria",
       "flowClinicsDesc": "AI shows matched clinic cards with profile links",
       "flowPrice": "Price Range",
       "flowPriceDesc": "AI shows estimated price range for the treatment",

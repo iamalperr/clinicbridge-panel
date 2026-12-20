@@ -66,7 +66,8 @@ describe("Agency notification sender branding", () => {
       quoteRequestId: "lead-synth",
       portalUrl: "https://app.clinicbridge-ai.com/agency/agencies/feelinhealthy/leads/lead-synth",
     });
-    expect(content.subject).toBe("Yeni Teklif Talebi – Andrew Mathewson – hair_transplant");
+    expect(content.subject).toMatch(/^\[FH-/);
+    expect(content.subject).toContain("Saç Ekimi");
     expect(content.subject).not.toMatch(/ClinicBridge/i);
   });
 

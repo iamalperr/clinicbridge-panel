@@ -15,6 +15,7 @@ import { Save, Loader2, CheckCircle2, Mail, AlertTriangle, Send } from "lucide-r
 import type { Agency, TreatmentCategory } from "@/lib/types/agency";
 import { TREATMENT_CATEGORIES } from "@/lib/types/agency";
 import { useI18n } from "@/lib/i18n-context";
+import { normalizeHost } from "@/lib/widget/normalizeHost";
 import {
   normalizeQuoteNotificationSettings,
   validateQuoteNotificationSettingsInput,
@@ -148,7 +149,7 @@ export default function AgencySettingsPage() {
 
       await updateAgency(agencyId, {
         name,
-        domain,
+        domain: normalizeHost(domain) || domain.trim(),
         branding: { primaryColor },
         privacyUrl,
         supportedLanguages: languages,
@@ -259,6 +260,8 @@ export default function AgencySettingsPage() {
     { code: "es", label: "Español" },
     { code: "fr", label: "Français" },
     { code: "ru", label: "Русский" },
+    { code: "nl", label: "Nederlands" },
+    { code: "sv", label: "Svenska" },
   ];
 
   const showEnabledWithoutRecipients =

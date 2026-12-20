@@ -162,6 +162,7 @@ const NON_NAME_WORDS = new Set([
   // Gender and age tokens
   "erkek", "kadın", "kadin", "erkeğim", "erkeim", "kadınım", "kadinim",
   "male", "female", "bayan", "bay",
+  "vrouw", "vrouwelijk", "kvinna", "kvinnlig", "weiblich", "manlijk", "manlig", "männlich",
   "yaşındayım", "yasindayim", "yaşında", "yasinda",
   // Treatment vocabulary
   "implant", "implantı", "implanti", "tedavi", "tedavisi", "tedavim",
@@ -194,6 +195,7 @@ const NAME_STOP_WORDS = new Set([
   "mı", "mi", "mu", "mü", "ve", "veya", "ile", "için", "icin", "de", "da", "ki", "ama", "fakat",
   "lütfen", "lutfen", "efendim", "teşekkürler", "tesekkurler", "teşekkür", "tesekkur",
   "the", "and", "my", "is", "am", "name", "phone", "number", "thanks", "thank",
+  "mijn", "naam", "heet", "jag", "heter", "namn", "mitt", "ich", "heiße", "heisse", "mein",
 ]);
 
 /** Conversational openers stripped before a bare name ("Evet, …", "Tabii ki …"). */
@@ -234,11 +236,30 @@ const EXPLICIT_INTROS: ReadonlyArray<readonly string[]> = [
   ["i", "am"],
   ["i'm"],
   ["i’m"],
+  ["mijn", "naam", "is"],
+  ["ik", "heet"],
+  ["jag", "heter"],
+  ["mitt", "namn", "är"],
+  ["mitt", "namn", "ar"],
+  ["ich", "heiße"],
+  ["ich", "heisse"],
+  ["mein", "name", "ist"],
 ];
 
 const MAX_BARE_NAME_TOKENS = 4;
 const MAX_EXPLICIT_NAME_TOKENS = 5;
 const MAX_NAME_LENGTH = 60;
+
+/** Surname particles that sit between given name and family name ("Anna de Vries"). */
+const NAME_PARTICLES = new Set([
+  "de", "van", "von", "der", "den", "la", "le", "di", "da", "del", "dos", "das",
+  "el", "al", "bin", "ter", "ten", "te", "du", "des",
+]);
+
+function isMiddleNameParticle(tokens: NameToken[], index: number): boolean {
+  if (index <= 0 || index >= tokens.length - 1) return false;
+  return NAME_PARTICLES.has(tokens[index].key);
+}
 
 const NAME_WORD = /^[\p{L}\p{M}]+(?:[-'’][\p{L}\p{M}]+)*$/u;
 const INITIAL_CORE = /^\p{Lu}$/u;
@@ -386,14 +407,18 @@ function validateNameTokens(
   reasonCode: SlotReasonCode
 ): SlotParseResult<ParsedFullName> | null {
   if (tokens.length === 0) return null;
-  for (const token of tokens) {
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
     if (token.isInitial) continue;
     const bare = token.core.replace(COPULA_TAIL, "");
     if (!NAME_WORD.test(bare)) return rejected("NAME_INVALID_CHARACTERS");
-    if (isNonNameKey(lowerTr(bare)) || isNonNameKey(token.key)) return rejected("NAME_NON_NAME_TOKEN");
-    if ([...bare].length < 2) return rejected("NAME_INVALID_CHARACTERS");
+    const particleOk = isMiddleNameParticle(tokens, i);
+    if (!particleOk && (isNonNameKey(lowerTr(bare)) || isNonNameKey(token.key))) {
+      return rejected("NAME_NON_NAME_TOKEN");
+    }
+    if (!particleOk && [...bare].length < 2) return rejected("NAME_INVALID_CHARACTERS");
   }
-  const words = tokens.filter((t) => !t.isInitial);
+  const words = tokens.filter((t, i) => !t.isInitial && !isMiddleNameParticle(tokens, i));
   if (words.length < 2) return rejected("NAME_SINGLE_TOKEN");
   if (tokens.length > maxTokens) return rejected("NAME_TOO_MANY_TOKENS");
   const name = buildName(tokens);
@@ -411,7 +436,10 @@ function explicitName(tokens: NameToken[]): SlotParseResult<ParsedFullName> | nu
     for (let j = i + introLength; j < tokens.length && collected.length < MAX_EXPLICIT_NAME_TOKENS + 2; j++) {
       const token = tokens[j];
       const bare = token.core.replace(COPULA_TAIL, "");
-      if (!token.isInitial && (!NAME_WORD.test(bare) || isNonNameKey(lowerTr(bare)))) {
+      if (
+        !token.isInitial &&
+        (!NAME_WORD.test(bare) || (!NAME_PARTICLES.has(token.key) && isNonNameKey(lowerTr(bare))))
+      ) {
         if (TRAILING_POLITE_SINGLE.has(token.key) || TRAILING_POLITE_PAIRS.some(([a]) => a === token.key)) {
           collected.push(token);
           if (token.endsClause) break;

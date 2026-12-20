@@ -653,7 +653,7 @@
       "flowTreatmentDesc": "AI doğal dilden tedavi kategorisini belirler",
       "flowIntake": "Ön Değerlendirme Soruları",
       "flowIntakeDesc": "AI kategoriye özel soruları sorar (lokasyon, tarih, bütçe)",
-      "flowClinics": "Klinik Önerileri",
+      "flowClinics": "Size uygun klinikler",
       "flowClinicsDesc": "AI eşleşen klinik kartlarını profil linkleriyle gösterir",
       "flowPrice": "Fiyat Aralığı",
       "flowPriceDesc": "AI tedavi için tahmini fiyat aralığını gösterir",

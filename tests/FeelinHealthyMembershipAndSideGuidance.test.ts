@@ -60,7 +60,7 @@ describe("Test A — membership intent on FeelinHealthy site", () => {
   });
 
   it("post-quote membership CTA stays aligned and guest max remains 2", () => {
-    expect(FEELINHEALTHY_CONFIG.maxGuestClinics).toBe(2);
+    expect(FEELINHEALTHY_CONFIG.maxGuestClinics).toBe(3);
     const tr = getPostQuoteMembershipMessage({ locale: "tr", maxClinics: 2 });
     expect(tr).toContain("Kayıt Ol");
     expect(tr).toContain("2");

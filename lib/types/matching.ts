@@ -178,6 +178,7 @@ export type QuoteStatus =
   | "sent_to_patient"
   | "accepted"
   | "rejected"
+  | "cancelled"
   | "expired";
 
 export const QUOTE_STATUSES: Record<QuoteStatus, { en: string; tr: string; color: string }> = {
@@ -189,6 +190,7 @@ export const QUOTE_STATUSES: Record<QuoteStatus, { en: string; tr: string; color
   sent_to_patient:  { en: "Sent to Patient",  tr: "Hastaya Gönderildi", color: "#6366f1" },
   accepted:         { en: "Accepted",          tr: "Kabul Edildi",      color: "#22c55e" },
   rejected:         { en: "Rejected",          tr: "Reddedildi",        color: "#ef4444" },
+  cancelled:        { en: "Cancelled",         tr: "İptal",             color: "#64748b" },
   expired:          { en: "Expired",           tr: "Süresi Doldu",      color: "#64748b" },
 };
 
