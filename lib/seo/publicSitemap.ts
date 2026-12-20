@@ -18,6 +18,8 @@ export const PUBLIC_INDEXABLE_ENTRIES: PublicIndexablePath[] = [
   { path: "/sss", lastmod: "2026-11-11", languages: { tr: "/sss", en: "/en/sss" } },
   { path: "/en/sss", lastmod: "2026-11-11", languages: { tr: "/sss", en: "/en/sss" } },
   { path: "/klinikler-icin-yapay-zeka-asistani", lastmod: "2026-11-11" },
+  { path: "/dis-klinigi-yapay-zeka-asistani", lastmod: "2026-12-12" },
+  { path: "/sac-ekimi-klinigi-yapay-zeka-asistani", lastmod: "2026-12-12" },
   { path: "/hakkimizda", lastmod: "2026-11-11" },
   { path: "/fiyatlandirma", lastmod: "2026-11-11" },
   { path: "/kurulum-rehberi", lastmod: "2026-11-11" },

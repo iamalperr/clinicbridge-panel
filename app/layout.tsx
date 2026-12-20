@@ -35,9 +35,12 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const host = headerList.get("host");
   const pathname = headerList.get("x-pathname") ?? "";
   const marketingDocument = isMarketingDocumentPath(pathname);
+  // Turkish marketing pages must declare lang="tr"; /en and /en/* stay English.
+  // The panel keeps "en" (it is noindex and localizes on the client).
+  const htmlLang = marketingDocument && pathname !== "/en" && !pathname.startsWith("/en/") ? "tr" : "en";
 
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang={htmlLang} suppressHydrationWarning>
       <head>
         {/* Consent Mode v2 defaults before GTM/GA so page_view is modeled when storage is denied. */}
         <script

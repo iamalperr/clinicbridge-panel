@@ -122,6 +122,8 @@ export function middleware(req: NextRequest) {
       "/teslimat-ve-iade",
       "/mesafeli-satis-sozlesmesi",
       "/klinikler-icin-yapay-zeka-asistani",
+      "/dis-klinigi-yapay-zeka-asistani",
+      "/sac-ekimi-klinigi-yapay-zeka-asistani",
     ];
     if (pathname.startsWith("/(legal)") || LEGAL_PATHS.includes(pathname) || pathname.startsWith("/en/")) {
       return nextWithPath(req);
@@ -149,7 +151,11 @@ export function middleware(req: NextRequest) {
     // /api/webhooks/whatsapp is intentionally reachable here (Meta Cloud API
     // callbacks). Auth is the X-Hub-Signature-256 check inside the route.
     // Everything else is allowed — AuthGuard handles auth state
-    return nextWithPath(req);
+    const res = nextWithPath(req);
+    // The panel is not a search result. Keeps app.clinicbridge-ai.com pages out of
+    // Google so they don't compete with the marketing site.
+    res.headers.set("X-Robots-Tag", "noindex, nofollow");
+    return res;
   }
 
   // ── localhost / dev mode → no restrictions ────────────────────────────────

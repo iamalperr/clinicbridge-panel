@@ -7,6 +7,7 @@ import { stripUndefinedDeep } from "@/lib/firestore/stripUndefined";
 import { normalizeTimestampIso } from "@/lib/datetime/normalizeTimestamp";
 import type { AgentTurnResult, AppointmentData, AppointmentState } from "./types";
 import { safeErrorMeta } from "@/lib/services/infrastructureErrors";
+import { isKnowledgeGapReply } from "./knowledgeGap";
 import {
   formatTechnicalFallbackReply,
   looksLikeTechnicalFallbackReply,
@@ -188,6 +189,7 @@ function classifyTurnFailure(aiReply: string, fallbackReason?: string): Conversa
   if (fallbackReason) return "knowledge_gap";
   const lower = aiReply.toLowerCase();
   if (
+    isKnowledgeGapReply(aiReply) ||
     looksLikeNoVerifiedInfoReply(aiReply) ||
     (lower.includes("üzgünüm") &&
       (lower.includes("yardımcı olamıyorum") ||
