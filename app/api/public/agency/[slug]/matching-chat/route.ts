@@ -44,6 +44,12 @@ import {
 } from "@/lib/agency/feelinhealthyConfig";
 import { clinicMatchingCategories, formatClinicMatchCategoryLabel, formatSubTreatmentLabel } from "@/lib/agency/treatmentTaxonomy";
 import { formatAgencyKnowledgeGapReply } from "@/lib/agency/agencyKnowledgeGapReply";
+import {
+  consentReofferReply,
+  isGeneralAgencyInformationQuestion,
+  looksLikePersonalOrHealthDisclosure,
+  resolveAgencyPatientContact,
+} from "@/lib/agency/consentDeclinePolicy";
 import { buildClinicDoctorMatch } from "@/lib/agency/doctorTreatmentMatch";
 import { resolveAgencyClinicLimit } from "@/lib/agency/agencyClinicLimit";
 import {
@@ -1252,8 +1258,7 @@ export async function POST(
           delete sessionContext.patientAge;
           delete sessionContext.patientGender;
           delete (sessionContext as { medicalNotes?: unknown }).medicalNotes;
-          const contactEmail = agencyData.contactEmail || agencyData.settings?.notificationEmail || null;
-          const whatsapp = agencyData.whatsapp || agencyData.settings?.whatsapp || null;
+          const { contactEmail, whatsapp } = resolveAgencyPatientContact(agencyData);
           const contactLineTr = [
             contactEmail ? `E-posta: ${contactEmail}` : null,
             whatsapp ? `WhatsApp: ${whatsapp}` : null,
@@ -1856,17 +1861,31 @@ export async function POST(
         delete ctx.quoteConsent;
       }
       if (!hasConsent) {
-        const isEn = conversationLocale !== "tr";
         if (sessionDeclined) {
-          return jsonResponse({
-            reply: isEn
-              ? "Since you declined the privacy consent, I cannot process personal or health data. I can only assist with general information."
-              : "Daha önce onay vermediğiniz için kişiselleştirilmiş işlem yapamıyoruz. Genel konularda yardımcı olabilirim.",
-            type: "text",
-            sessionContext: ctx,
-            showClinicCards: false
-          }, { headers: CORS });
-        }
+          const declinedMessage = finalMessage || message || "";
+          const generalQuestion =
+            isGeneralAgencyInformationQuestion(declinedMessage) &&
+            !looksLikePersonalOrHealthDisclosure(declinedMessage, agencySlotsExtracted.extracted);
+          if (!generalQuestion) {
+            const structuredData = getStructuredConsentData(agencyData, conversationLocale);
+            return jsonResponse({
+              reply: consentReofferReply(conversationLocale),
+              type: "consent_request",
+              privacyNoticeUrl: isFeelinHealthy
+                ? "https://www.feelinhealthy.com/kvkk"
+                : structuredData.privacyNoticeUrl || "https://www.feelinhealthy.com/kvkk",
+              privacyNoticeLabel: structuredData.privacyNoticeLabel,
+              consentStructured: {
+                consentTextBeforeLink: structuredData.consentTextBeforeLink,
+                privacyNoticeLabel: structuredData.privacyNoticeLabel,
+                consentTextAfterLink: structuredData.consentTextAfterLink,
+              },
+              consentVersion: privacySettings.version,
+              sessionContext: ctx,
+              showClinicCards: false,
+            }, { headers: CORS });
+          }
+        } else {
 
         // Save original health request — never overwrite with a city/side card action.
         if (!structuredLocationAction) {
@@ -1893,6 +1912,7 @@ export async function POST(
           sessionContext: ctx,
           showClinicCards: false
         }, { headers: CORS });
+        }
       }
     }
 
@@ -3061,15 +3081,19 @@ export async function POST(
       }
       if (!hasConsent) {
         if (sessionDeclined) {
-           return jsonResponse({
-             reply: parsed.language === "tr" 
-               ? "Daha önce onay vermediğiniz için kişiselleştirilmiş işlem yapamıyoruz. Genel konularda yardımcı olabilirim."
-               : "Since you declined the privacy consent, I cannot process personal data. I can only assist with general information.",
-             type: "text",
-             sessionContext: ctx,
-             showClinicCards: false
-           }, { headers: CORS });
-        }
+          const declinedMessage = finalMessage || message || "";
+          const generalQuestion =
+            isGeneralAgencyInformationQuestion(declinedMessage) &&
+            !looksLikePersonalOrHealthDisclosure(declinedMessage, agencySlotsExtracted.extracted);
+          if (!generalQuestion) {
+            return jsonResponse({
+              reply: consentReofferReply(conversationLocale),
+              type: "consent_request",
+              sessionContext: ctx,
+              showClinicCards: false,
+            }, { headers: CORS });
+          }
+        } else {
         
         // Save the original user message so it can be re-processed after consent
         ctx.pendingUserMessage = finalMessage;
@@ -3089,6 +3113,7 @@ export async function POST(
            sessionContext: ctx,
            showClinicCards: false
         }, { headers: CORS });
+        }
       }
     }
 
