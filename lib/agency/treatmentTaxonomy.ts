@@ -261,14 +261,32 @@ export function clinicMatchingCategories(clinic: {
   return normalizeClinicTaxonomy({ treatmentCategories: preferred }).categories;
 }
 
+const HOSPITAL_BRANCH_LABEL: Record<TaxonomyLocale, (count: number) => string> = {
+  tr: (count) => `Hastane · ${count} branş`,
+  en: (count) => `Hospital · ${count} specialties`,
+  de: (count) => `Krankenhaus · ${count} Fachbereiche`,
+  nl: (count) => `Ziekenhuis · ${count} specialismen`,
+  sv: (count) => `Sjukhus · ${count} specialiteter`,
+};
+
+function isHospitalFacility(facilityType: FacilityType | null): boolean {
+  return facilityType === "hospital" || facilityType === "multi_specialty_hospital";
+}
+
 /** Card label prefers the requested category when the clinic actually offers it. */
 export function formatClinicMatchCategoryLabel(
-  clinic: { categories?: unknown; treatmentCategories?: unknown },
+  clinic: { categories?: unknown; treatmentCategories?: unknown; facilityType?: unknown },
   requestedCategory?: string | null,
   locale?: string | null
 ): string {
-  const cats = clinicMatchingCategories(clinic);
+  const taxonomy = normalizeClinicTaxonomy(clinic);
+  const cats = taxonomy.categories.filter((code) => code !== "other");
   const requested = mapTreatmentText(requestedCategory || "").category;
-  const code = requested && cats.includes(requested) ? requested : cats[0] || "other";
-  return formatCategoryLabel(code, locale);
+  if (requested && requested !== "other" && cats.includes(requested)) {
+    return formatCategoryLabel(requested, locale);
+  }
+  if (isHospitalFacility(taxonomy.facilityType) && cats.length > 1) {
+    return HOSPITAL_BRANCH_LABEL[localeOf(locale)](cats.length);
+  }
+  return formatCategoryLabel(cats[0] || "other", locale);
 }

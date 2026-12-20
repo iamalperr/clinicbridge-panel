@@ -62,6 +62,7 @@ async function main() {
     if (APPLY) {
       const patch: Record<string, unknown> = {
         profileLinkStatus: status,
+        profileLinkBroken: status === 404,
         updatedAt: new Date().toISOString(),
       };
       if (!data.profileUrl && url) {

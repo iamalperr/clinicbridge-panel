@@ -2,6 +2,7 @@ import { getAdminDb } from "@/lib/firebase-admin";
 import { FieldValue } from "firebase-admin/firestore";
 import { Resend } from "resend";
 import { resolveAgencyBrand } from "@/lib/agency/resolveAgencyBrand";
+import { isKnownTestLead } from "@/lib/agency/testLead";
 import {
   AGENCY_LEAD_NOTIFICATION_EVENT,
   buildAgencyLeadNotificationJobId,
@@ -344,6 +345,25 @@ export async function processAgencyNotificationJob(agencyId: string, jobId: stri
     const leadSnap = await adminDb.collection("agencies").doc(agencyId).collection("leads").doc(leadId).get();
     if (!leadSnap.exists) throw new Error("LEAD_NOT_FOUND");
     const lead = leadSnap.data()!;
+    if (isKnownTestLead(lead)) {
+      logSafe("skipped_test_lead", { agencyId, leadId, jobId });
+      await jobRef.update({
+        status: "skipped",
+        lastErrorCode: "TEST_LEAD",
+        attemptCount: attemptNumber,
+        nextAttemptAt: null,
+        updatedAt: new Date().toISOString(),
+      });
+      await updateLeadNotificationState(agencyId, leadId, {
+        notificationStatus: "skipped",
+        notificationAttempts: attemptNumber,
+        lastNotificationAttemptAt: now,
+        notificationErrorCode: "TEST_LEAD",
+        notificationErrorMessage: "Test or demo leads do not send agency notifications",
+        nextRetryAt: null,
+      });
+      return;
+    }
 
     const crSnap = await adminDb
       .collection("agencies")
@@ -690,6 +710,13 @@ export async function notifyClinicsOfQuoteRequest(input: {
 }): Promise<void> {
   const adminDb = getAdminDb();
   if (!adminDb || !process.env.RESEND_API_KEY) return;
+  const leadSnap = await adminDb
+    .collection("agencies")
+    .doc(input.agencyId)
+    .collection("leads")
+    .doc(input.leadId)
+    .get();
+  if (leadSnap.exists && isKnownTestLead(leadSnap.data() || {})) return;
   const agencySnap = await adminDb.collection("agencies").doc(input.agencyId).get();
   const brand = resolveAgencyBrand(agencySnap.exists ? agencySnap.data() || {} : {});
   const lang = String(input.language || "tr").toLowerCase().startsWith("en") ? "en" : "tr";

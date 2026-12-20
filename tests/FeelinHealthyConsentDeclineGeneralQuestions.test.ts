@@ -31,7 +31,11 @@ describe("FeelinHealthy consent decline keeps general questions answerable", () 
       resolveAgencyPatientContact({
         contactEmail: "hello@feelinhealthy.example",
         whatsapp: "+90 555 000 00 00",
-        settings: { notificationEmail: "ops@clinicbridge-ai.com" },
+        settings: {
+          notificationEmail: "ops@clinicbridge-ai.com",
+          patientContactEmail: "hello@feelinhealthy.example",
+          whatsapp: "+90 555 000 00 00",
+        },
       })
     ).toEqual({
       contactEmail: "hello@feelinhealthy.example",

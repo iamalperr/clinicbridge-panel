@@ -769,6 +769,11 @@ export async function POST(
                   .join("\n")
               : "",
             source: "ai_widget",
+            sourceUrl:
+              requestBody.sourceUrl ||
+              requestBody.originUrl ||
+              req.headers.get("referer") ||
+              undefined,
             partnerRef: (quoteCtx as any).partnerRef || (sessionContext as any).partnerRef || null,
             aiAssisted: true,
           });
@@ -981,6 +986,11 @@ export async function POST(
                 .join("\n")
             : "",
           source: "ai_widget",
+          sourceUrl:
+            requestBody.sourceUrl ||
+            requestBody.originUrl ||
+            req.headers.get("referer") ||
+            undefined,
           partnerRef: (quoteCtx as any).partnerRef || (sessionContext as any).partnerRef || null,
           aiAssisted: true,
         });
@@ -1923,8 +1933,8 @@ export async function POST(
         sessionContext: ctx,
         showClinicCards: false,
         handoffAvailable: true,
-        contactEmail: agencyData.contactEmail || null,
-        whatsapp: agencyData.whatsapp || agencyData.settings?.whatsapp || null,
+        contactEmail: resolveAgencyPatientContact(agencyData).contactEmail,
+        whatsapp: resolveAgencyPatientContact(agencyData).whatsapp,
       }, { headers: CORS });
     }
 
@@ -3734,6 +3744,11 @@ export async function POST(
             istanbulSide: getAgencyIstanbulSide(newCtx) || undefined,
             travelDate: getAgencyTravelDate(newCtx),
             source: "ai_widget",
+            sourceUrl:
+              requestBody.sourceUrl ||
+              requestBody.originUrl ||
+              req.headers.get("referer") ||
+              undefined,
             partnerRef: (newCtx as any).partnerRef || (sessionContext as any).partnerRef || null,
             aiAssisted: true,
           });
@@ -3891,6 +3906,11 @@ export async function POST(
               istanbulSide: getAgencyIstanbulSide(newCtx) || undefined,
               travelDate: getAgencyTravelDate(newCtx) || undefined,
               source: "ai_widget",
+              sourceUrl:
+                requestBody.sourceUrl ||
+                requestBody.originUrl ||
+                req.headers.get("referer") ||
+                undefined,
             partnerRef: (newCtx as any).partnerRef || (sessionContext as any).partnerRef || null,
             aiAssisted: true,
             });

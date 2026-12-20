@@ -199,12 +199,15 @@ describe("privacy, prices, country, urgency, profile", () => {
 
   it("hides 404 profile links and flags medical advice questions", () => {
     expect(visibleClinicProfileUrl({ profileUrl: "https://www.feelinhealthy.com/medicalcenter/x", profileLinkStatus: 404 })).toBeNull();
+    expect(visibleClinicProfileUrl({ profileUrl: "https://www.feelinhealthy.com/medicalcenter/x", profileLinkBroken: true })).toBeNull();
     expect(isMedicalAdviceQuestion("Bu tedaviye uygun muyum?")).toBe(true);
   });
 
   it("marks known test leads and builds FH subject", () => {
     expect(isKnownTestLead({ patientEmail: "info@clinicbridge-ai.com" })).toBe(true);
     expect(isKnownTestLead({ patientName: "Alper Özgül" })).toBe(true);
+    expect(isKnownTestLead({ patientName: "Test Demo" })).toBe(true);
+    expect(isKnownTestLead({ sourceUrl: "https://app.clinicbridge-ai.com/demo/feelinhealthy" })).toBe(true);
     expect(
       buildAgencyLeadEmailSubject({
         leadId: "abcXYZ",

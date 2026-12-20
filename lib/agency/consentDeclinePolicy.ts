@@ -46,23 +46,7 @@ export function looksLikePersonalOrHealthDisclosure(
   return HEALTH_OR_PERSONAL_RE.test(String(message || ""));
 }
 
-export function resolveAgencyPatientContact(agencyData: any): {
-  contactEmail: string | null;
-  whatsapp: string | null;
-} {
-  const settings = agencyData?.settings || {};
-  const contactEmail =
-    String(
-      settings.patientContactEmail ||
-        agencyData?.patientContactEmail ||
-        agencyData?.contactEmail ||
-        ""
-    ).trim() || null;
-  const whatsapp =
-    String(settings.whatsapp || agencyData?.whatsapp || settings.patientWhatsapp || "").trim() ||
-    null;
-  return { contactEmail, whatsapp };
-}
+export { resolvePublicAgencyContact as resolveAgencyPatientContact } from "@/lib/agency/agencyPublicContact";
 
 export function consentReofferReply(locale?: string | null): string {
   const lang = String(locale || "tr").slice(0, 2);

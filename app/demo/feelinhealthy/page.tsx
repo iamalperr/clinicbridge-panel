@@ -35,7 +35,12 @@ import {
 } from "@/lib/agency/agencySessionState";
 import { resolveClientCatchFailure } from "@/lib/agency/patientFacingErrors";
 import { resolveAgencyBrand } from "@/lib/agency/resolveAgencyBrand";
-import { formatCategoryLabel, formatSubTreatmentLabel } from "@/lib/agency/treatmentTaxonomy";
+import {
+  clinicMatchingCategories,
+  formatCategoryLabel,
+  formatClinicMatchCategoryLabel,
+  formatSubTreatmentLabel,
+} from "@/lib/agency/treatmentTaxonomy";
 
 const GUEST_CLINIC_LIMIT =
   FEELINHEALTHY_CONFIG.guestQuoteClinicSelectionLimit ||
@@ -208,9 +213,15 @@ interface AgencyData {
   id: string; name: string; slug: string; domain: string;
   logo?: string; branding: { primaryColor: string; accentColor?: string };
   supportedLanguages: string[]; privacyUrl?: string;
-  treatmentCategories: string[]; contactEmail?: string;
+  treatmentCategories: string[]; contactEmail?: string; whatsapp?: string;
+  demoStats?: { satisfaction?: string | null; countries?: string | null; savings?: string | null };
   settings?: {
     maxClinicsPerTreatmentRequest?: number;
+    patientContactEmail?: string;
+    whatsapp?: string;
+    demoSatisfaction?: string;
+    demoCountries?: string;
+    demoSavings?: string;
   };
 }
 
@@ -1508,7 +1519,19 @@ export default function FeelinHealthyLive() {
   const showProfile = matchingCfg?.showProfileLinks ?? true;
 
   // Unique categories from live clinics
-  const liveCategories = [...new Set(clinics.flatMap((c) => c.treatmentCategories || []))];
+  const liveCategories = [...new Set(clinics.flatMap((c) => clinicMatchingCategories(c)))];
+  const demoStats = [
+    { val: `${clinics.length}+`, label: t("stat.clinics"), icon: <Building2 size={20} /> },
+    agency?.demoStats?.satisfaction || agency?.settings?.demoSatisfaction
+      ? { val: String(agency?.demoStats?.satisfaction || agency?.settings?.demoSatisfaction), label: t("stat.satisfaction"), icon: <Star size={20} /> }
+      : null,
+    agency?.demoStats?.countries || agency?.settings?.demoCountries
+      ? { val: String(agency?.demoStats?.countries || agency?.settings?.demoCountries), label: t("stat.countries"), icon: <Globe2 size={20} /> }
+      : null,
+    agency?.demoStats?.savings || agency?.settings?.demoSavings
+      ? { val: String(agency?.demoStats?.savings || agency?.settings?.demoSavings), label: t("stat.savings"), icon: <TrendingUp size={20} /> }
+      : null,
+  ].filter(Boolean) as Array<{ val: string; label: string; icon: ReturnType<typeof Building2> }>;
 
   // ── RENDER ──
 
@@ -1591,13 +1614,8 @@ export default function FeelinHealthyLive() {
             <button className="btn" onClick={() => scrollTo("treatments")} style={{ padding: "14px 28px", borderRadius: 12, background: C.white, color: C.text, fontSize: 15, fontWeight: 600, border: `1px solid ${C.border}`, display: "flex", alignItems: "center", gap: 8 }}>{t("hero.cta2")} <ChevronRight size={16} /></button>
           </div>
         </div>
-        <div className="rg2 fu" style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 24, maxWidth: 800, margin: "64px auto 0" }}>
-          {[
-            { val: `${clinics.length}+`, label: t("stat.clinics"), icon: <Building2 size={20} /> },
-            { val: "98%", label: t("stat.satisfaction"), icon: <Star size={20} /> },
-            { val: "40+", label: t("stat.countries"), icon: <Globe2 size={20} /> },
-            { val: "70%", label: t("stat.savings"), icon: <TrendingUp size={20} /> },
-          ].map((s) => (
+        <div className="rg2 fu" style={{ display: "grid", gridTemplateColumns: `repeat(${Math.max(demoStats.length, 1)}, 1fr)`, gap: 24, maxWidth: 800, margin: "64px auto 0" }}>
+          {demoStats.map((s) => (
             <div key={s.label} style={{ textAlign: "center", padding: 16, borderRadius: 14, background: C.white, border: `1px solid ${C.border}` }}>
               <div style={{ color: C.primary, marginBottom: 8, display: "flex", justifyContent: "center" }}>{s.icon}</div>
               <p style={{ fontSize: 28, fontWeight: 900, color: C.navy }}>{s.val}</p>
@@ -2137,12 +2155,14 @@ export default function FeelinHealthyLive() {
           <div className="rg" style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 24 }}>
             {clinics.map((cl) => {
               const price = getClinicPrice(cl.id);
-              const catColor = CATEGORY_COLORS[cl.treatmentCategories?.[0] || "other"] || C.primary;
+              const primaryCategory = clinicMatchingCategories(cl)[0] || "other";
+              const catColor = CATEGORY_COLORS[primaryCategory] || C.primary;
+              const categoryLabel = formatClinicMatchCategoryLabel(cl, null, lang);
               return (
                 <div key={cl.id} className="ch" style={{ background: C.white, borderRadius: 16, border: `1px solid ${C.border}`, overflow: "hidden" }}>
                   <div style={{ height: 64, background: `linear-gradient(135deg, ${catColor}, ${catColor}cc)`, display: "flex", alignItems: "flex-end", padding: "0 16px 10px" }}>
-                    {cl.treatmentCategories?.[0] && (
-                      <span style={{ fontSize: 11, fontWeight: 600, color: "rgba(255,255,255,.85)", background: "rgba(0,0,0,.2)", padding: "3px 8px", borderRadius: 6 }}>{formatCategoryLabel(cl.treatmentCategories[0], lang)}</span>
+                    {categoryLabel && (
+                      <span style={{ fontSize: 11, fontWeight: 600, color: "rgba(255,255,255,.85)", background: "rgba(0,0,0,.2)", padding: "3px 8px", borderRadius: 6 }}>{categoryLabel}</span>
                     )}
                   </div>
                   <div style={{ padding: "14px 20px" }}>
@@ -2278,6 +2298,7 @@ export default function FeelinHealthyLive() {
               <h4 style={{ fontSize: 14, fontWeight: 700, color: "#fff", marginBottom: 16 }}>{t("nav.contact")}</h4>
               <div style={{ display: "flex", flexDirection: "column", gap: 10, fontSize: 13 }}>
                 {agency.contactEmail && <div style={{ display: "flex", alignItems: "center", gap: 8 }}><Mail size={14} color={C.primaryLight} /> {agency.contactEmail}</div>}
+                {agency.whatsapp && <div style={{ display: "flex", alignItems: "center", gap: 8 }}><Phone size={14} color={C.primaryLight} /> {agency.whatsapp}</div>}
               </div>
             </div>
           </div>

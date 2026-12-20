@@ -38,6 +38,7 @@ async function main() {
       patientName: data.patientName,
       patientEmail: data.patientEmail,
       isTest: data.isTest,
+      sourceUrl: data.sourceUrl,
     });
     const patch: Record<string, unknown> = {};
     if (iso && data.country !== iso) {

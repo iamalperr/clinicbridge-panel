@@ -28,6 +28,7 @@ import {
   resolveAgencyConsentVersion,
   verifyAcceptedAgencyConsent,
 } from "@/lib/services/agencyConsentService";
+import { isKnownTestLead } from "@/lib/agency/testLead";
 
 export interface PersistAgencyQuoteRequestInput {
   agencyId: string;
@@ -325,7 +326,13 @@ export async function persistAgencyQuoteRequest(
     // Notify on first lead create OR on a newly created treatment quote under
     // an existing lead. Idempotent same-treatment retries must not re-email.
     // Job keys are quote-scoped so a second treatment under the same lead can notify.
-    if (leadResult.status === "created" || quoteCreated) {
+    const leadIsTest = isKnownTestLead({
+      ...(leadSnap.data() || {}),
+      patientName: input.patientName,
+      patientEmail: input.patientEmail,
+      sourceUrl: input.sourceUrl,
+    });
+    if ((leadResult.status === "created" || quoteCreated) && !leadIsTest) {
       const settled = await Promise.allSettled([
         scheduleAndProcessAgencyLeadNotification(input.agencyId, leadId, { quoteId }),
         scheduleAndProcessPatientLeadNotification(input.agencyId, leadId, { quoteId }),

@@ -101,7 +101,7 @@ export async function POST(
         conversationSummary: body.conversationSummary,
         aiExtractedNotes: body.aiExtractedNotes,
         source: body.source,
-        sourceUrl: body.sourceUrl,
+        sourceUrl: body.sourceUrl || req.headers.get("referer") || undefined,
         selectedCity:
           getAgencySelectedCity(body) || body.preferredCity || body.city,
         istanbulSide: getAgencyIstanbulSide(body) || undefined,

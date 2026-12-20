@@ -124,8 +124,19 @@ export async function submitAgencyLead(input: SubmitLeadInput) {
       .limit(1);
     const existingLeadsSnap = await transaction.get(leadsQuery);
     if (!existingLeadsSnap.empty) {
-      // Idempotent return
-      return { leadId: existingLeadsSnap.docs[0].id, agencyId, status: "already_exists" };
+      const existing = existingLeadsSnap.docs[0];
+      const existingData = existing.data() || {};
+      if (
+        existingData.isTest !== true &&
+        isKnownTestLead({
+          patientName: existingData.patientName || patientName,
+          patientEmail: existingData.patientEmail || normalizedEmail,
+          sourceUrl: existingData.sourceUrl || sourceUrl,
+        })
+      ) {
+        transaction.set(existing.ref, { isTest: true, updatedAt: new Date().toISOString() }, { merge: true });
+      }
+      return { leadId: existing.id, agencyId, status: "already_exists" };
     }
 
     // Validate clinics (reads) before any writes.
@@ -184,7 +195,11 @@ export async function submitAgencyLead(input: SubmitLeadInput) {
       sourceUrl: sourceUrl || null,
       partnerRef: partnerRef || null,
       aiAssisted: aiAssisted !== false,
-      isTest: isKnownTestLead({ patientName, patientEmail: normalizedEmail }),
+      isTest: isKnownTestLead({
+        patientName,
+        patientEmail: normalizedEmail,
+        sourceUrl,
+      }),
       selectedCity: selectedCity || null,
       istanbul_side: istanbulSide || null,
       istanbulSide: istanbulSide || null,
@@ -212,12 +227,22 @@ export async function submitAgencyLead(input: SubmitLeadInput) {
       });
     }
 
-    return { leadId: leadRef.id, agencyId, status: "created" };
+    return {
+      leadId: leadRef.id,
+      agencyId,
+      status: "created",
+      isTest: isKnownTestLead({
+        patientName,
+        patientEmail: normalizedEmail,
+        sourceUrl,
+      }),
+    };
   });
 
   // Post-commit: trigger notifications. Await so serverless runtimes do not
   // freeze mid-send when this path is used without quote deferral.
-  if (result.status === "created" && !input.deferNotifications) {
+  // Demo and known test leads must not email clinics or the agency.
+  if (result.status === "created" && !input.deferNotifications && result.isTest !== true) {
     const settled = await Promise.allSettled([
       scheduleAndProcessAgencyLeadNotification(result.agencyId, result.leadId),
       scheduleAndProcessPatientLeadNotification(result.agencyId, result.leadId),

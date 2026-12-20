@@ -141,7 +141,7 @@ export async function POST(
       travelDate: getAgencyTravelDate(body) || undefined,
       conversationSummary: body.conversationSummary || undefined,
       source: body.source || "widget",
-      sourceUrl: body.sourceUrl || undefined,
+      sourceUrl: body.sourceUrl || req.headers.get("referer") || undefined,
     });
 
     if (!persistResult.ok) {

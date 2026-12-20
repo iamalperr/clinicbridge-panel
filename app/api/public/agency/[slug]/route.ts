@@ -1,5 +1,10 @@
 import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase-admin";
+import {
+  agencySupportedLanguages,
+  resolveDemoPublicStats,
+  resolvePublicAgencyContact,
+} from "@/lib/agency/agencyPublicContact";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -56,7 +61,9 @@ export async function GET(
           supportedLanguages: ["tr", "en"],
           privacyUrl: "https://feelinhealthy.com/kvkk",
           treatmentCategories: ["Dental", "Hair Transplant", "Aesthetic"],
-          contactEmail: "info@feelinhealthy.com",
+          contactEmail: null,
+          whatsapp: null,
+          demoStats: { satisfaction: null, countries: null, savings: null },
         }, { headers: CORS });
       }
       return NextResponse.json({ error: "Agency not found" }, { status: 404, headers: CORS });
@@ -64,6 +71,8 @@ export async function GET(
 
     const doc = snap.docs[0];
     const d = doc.data();
+    const contact = resolvePublicAgencyContact(d);
+    const demoStats = resolveDemoPublicStats(d);
 
     return NextResponse.json({
       id: doc.id,
@@ -72,10 +81,19 @@ export async function GET(
       domain: d.domain,
       logo: d.logo || null,
       branding: d.branding || {},
-      supportedLanguages: d.supportedLanguages || ["en"],
+      supportedLanguages: agencySupportedLanguages(d),
       privacyUrl: d.privacyUrl || null,
       treatmentCategories: d.treatmentCategories || [],
-      contactEmail: d.contactEmail || null,
+      contactEmail: contact.contactEmail,
+      whatsapp: contact.whatsapp,
+      demoStats,
+      settings: {
+        patientContactEmail: contact.contactEmail,
+        whatsapp: contact.whatsapp,
+        demoSatisfaction: demoStats.satisfaction,
+        demoCountries: demoStats.countries,
+        demoSavings: demoStats.savings,
+      },
     }, { headers: CORS });
   } catch (err) {
     console.error("[public/agency] Error:", err);
@@ -90,7 +108,9 @@ export async function GET(
         supportedLanguages: ["tr", "en"],
         privacyUrl: "https://feelinhealthy.com/kvkk",
         treatmentCategories: ["Dental", "Hair Transplant", "Aesthetic"],
-        contactEmail: "info@feelinhealthy.com",
+        contactEmail: null,
+        whatsapp: null,
+        demoStats: { satisfaction: null, countries: null, savings: null },
       }, { headers: CORS });
     }
     return NextResponse.json({ error: "Internal error" }, { status: 500, headers: CORS });
