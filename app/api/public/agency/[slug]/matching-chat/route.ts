@@ -48,6 +48,8 @@ import { isMedicalAdviceQuestion, medicalAdviceHandoffReply } from "@/lib/agency
 import { readPartnerRefFromSearch } from "@/lib/agency/partnerRef";
 import {
   agencyTurnLocale,
+  persistAgencyConversationLanguage,
+  readAgencyConversationLanguage,
   resolveAgencyConversationLocale,
 } from "@/lib/agency/agencyConversationLocale";
 import {
@@ -606,12 +608,12 @@ export async function POST(
 
     const conversationLocale = resolveAgencyConversationLocale({
       requestLanguage: requestBody.language,
-      persistedLocale: sessionContext.language,
+      persistedLocale: readAgencyConversationLanguage(sessionContext),
       currentMessage: message,
       history: requestBody.history,
       clinicDefaultLocale: agencyData.defaultLanguage,
     });
-    sessionContext.language = conversationLocale;
+    Object.assign(sessionContext, persistAgencyConversationLanguage(sessionContext, conversationLocale));
 
     const isFeelinHealthyEarly = slug === "feelinhealthy" || agencyData.slug === "feelinhealthy";
     const configuredLimit =
@@ -2025,6 +2027,9 @@ export async function POST(
           (ctx as any).__informationalDigression = true;
           delete (ctx as any).__forceClinicMatching;
         }
+        if (turn.kind === "intake_answer") {
+          (ctx as any).__intakeSlotTurn = true;
+        }
 
         // Continue phrases clear pause and resume the pending workflow.
         if (turn.shouldResumeWorkflow) {
@@ -2521,6 +2526,7 @@ export async function POST(
         communicationRules: assistantPolicy.communicationStyle.responseRules,
         forbiddenClaims: assistantPolicy.communicationStyle.forbiddenClaims,
         languageMode: assistantPolicy.languagePolicy.mode,
+        conversationLanguage: conversationLocale,
       });
     } else {
       const requiredNextAction = ctx.workflowPaused
@@ -2533,6 +2539,7 @@ export async function POST(
         clinicContext,
         contextHint,
         requiredNextAction,
+        conversationLanguage: conversationLocale,
       });
     }
 
@@ -2672,7 +2679,7 @@ export async function POST(
         Object.assign(degradedCtx, ensureTreatmentFromPending(degradedCtx));
         const degradedNext = resolveNextConversationAction(degradedCtx, {
           availableClinics: fullAgencyClinics,
-          locale: isTr ? "tr" : "en",
+          locale: conversationLocale,
           isStructuredAction: structuredLocationAction,
           promptContext: degradedCtx,
         });
@@ -2700,7 +2707,7 @@ export async function POST(
             type: "parsed" as const,
             parsed: {
               intent: "clinic_recommendation",
-              language: isTr ? "tr" : "en",
+              language: conversationLocale,
               replyText: "",
               treatmentCategory: degradedCtx.lastTreatmentCategory,
               shouldCreateLead: false,
@@ -2848,7 +2855,7 @@ export async function POST(
     console.log(`[matching-chat] Intent: ${parsed.intent}, Treatment: ${parsed.treatmentCategory}, Sub: ${parsed.subTreatment}, Location: ${parsed.location}, ClinicName: ${parsed.clinicName}`);
 
     const newCtx: SessionContext = mergeFeelinHealthySession(ctx, { ...ctx }) as SessionContext;
-    newCtx.language = conversationLocale;
+    Object.assign(newCtx, persistAgencyConversationLanguage(newCtx, conversationLocale));
     if (parsed.treatmentCategory) newCtx.lastTreatmentCategory = parsed.treatmentCategory;
     if (!newCtx.lastTreatmentCategory) {
       Object.assign(newCtx, ensureTreatmentFromPending(newCtx, finalMessage || message));
@@ -3119,7 +3126,9 @@ export async function POST(
           nextAction,
           sessionContext: newCtx,
           locale: currentLang,
-          answerText: parsed.replyText,
+          // Slot answers must produce one deterministic reply in conversationLanguage.
+          // Concatenating the LLM text caused TR+EN / TR+NL duplicate turns.
+          answerText: (ctx as any).__intakeSlotTurn ? null : parsed.replyText,
           quotePreamble: (ctx as any).__quoteFlowPreamble || null,
           appointmentPreamble: (ctx as any).__appointmentFlowPreamble || null,
         });
@@ -3233,7 +3242,7 @@ export async function POST(
             nextAction: matchNext,
             sessionContext: newCtx,
             locale: currentLang,
-            answerText: parsed.replyText,
+            answerText: (ctx as any).__intakeSlotTurn ? null : parsed.replyText,
             quotePreamble: (ctx as any).__quoteFlowPreamble || null,
             appointmentPreamble: (ctx as any).__appointmentFlowPreamble || null,
           });

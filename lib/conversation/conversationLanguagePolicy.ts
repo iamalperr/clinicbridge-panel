@@ -65,6 +65,33 @@ const LANGUAGE_NEUTRAL_TOKENS = new Set([
 const YES_NO_RE =
   /^(да|нет|evet|hayır|hayir|yes|no|ja|nein|oui|non|sí|si|ok|okay|yep|nope|👍|👎|✅|❌)\.?$/i;
 
+/** Slot answers that must never re-detect or switch an established language. */
+const SLOT_ANSWER_TOKENS = new Set([
+  "man",
+  "male",
+  "female",
+  "vrouw",
+  "mann",
+  "kvinna",
+  "erkek",
+  "kadın",
+  "kadin",
+  "bayan",
+  "bay",
+  "mannelijk",
+  "vrouwelijk",
+  "manlijk",
+  "weiblich",
+  "männlich",
+  "manlig",
+  "kvinnlig",
+  "other",
+  "anders",
+]);
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/i;
+const NAME_LIKE_RE = /^[\p{L}][\p{L}'’.-]*(?:\s+[\p{L}][\p{L}'’.-]*){0,3}$/u;
+
 export function normalizeLocaleCode(value?: string | null): string | null {
   if (!value || typeof value !== "string") return null;
   const clean = value.trim().toLowerCase().slice(0, 2);
@@ -109,6 +136,22 @@ export function detectExplicitLanguageSwitch(raw?: string | null): string | null
   if (currentMsg.includes("auf deutsch") || currentMsg.includes("deutsch bitte")) {
     return "de";
   }
+  if (
+    currentMsg.includes("in het nederlands") ||
+    currentMsg.includes("nederlands graag") ||
+    currentMsg.includes("spreek nederlands") ||
+    currentMsg.includes("nederlands alstublieft")
+  ) {
+    return "nl";
+  }
+  if (
+    currentMsg.includes("på svenska") ||
+    currentMsg.includes("pa svenska") ||
+    currentMsg.includes("svenska tack") ||
+    currentMsg.includes("prata svenska")
+  ) {
+    return "sv";
+  }
   if (currentMsg.includes("en français") || currentMsg.includes("français s'il vous plaît")) {
     return "fr";
   }
@@ -141,6 +184,20 @@ export function isLanguageAmbiguousMessage(text?: string | null): boolean {
   if (/^[\d\s+\-()./:]+$/.test(raw)) return true;
   if (/^\d{1,2}[./-]\d{1,2}([./-]\d{2,4})?$/.test(raw)) return true;
   if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return true;
+  if (EMAIL_RE.test(raw)) return true;
+  const compactTokens = raw
+    .toLowerCase()
+    .replace(/[?!.,;:]+/g, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+  if (
+    compactTokens.length > 0 &&
+    compactTokens.every(
+      (t) => SLOT_ANSWER_TOKENS.has(t) || LANGUAGE_NEUTRAL_TOKENS.has(t) || /^\d+$/.test(t)
+    )
+  ) {
+    return true;
+  }
 
   // Yes/no / emoji-only acknowledgements across languages
   if (YES_NO_RE.test(raw)) return true;
@@ -163,6 +220,42 @@ export function isLanguageAmbiguousMessage(text?: string | null): boolean {
   }
 
   return false;
+}
+
+/**
+ * Short intake answers (gender, age, name, email, phone, OK) carry no reliable
+ * language signal. Callers with a persisted conversation language must keep it.
+ */
+export function isConversationSlotAnswer(text?: string | null): boolean {
+  const raw = String(text || "").trim();
+  if (!raw) return true;
+  if (/^[\d\s+\-()./:]+$/.test(raw)) return true;
+  if (EMAIL_RE.test(raw)) return true;
+  if (YES_NO_RE.test(raw)) return true;
+
+  const tokens = raw
+    .toLowerCase()
+    .replace(/[?!.,;:]+/g, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+  if (tokens.length === 0) return true;
+  if (tokens.every((t) => SLOT_ANSWER_TOKENS.has(t) || LANGUAGE_NEUTRAL_TOKENS.has(t) || /^\d+$/.test(t))) {
+    return true;
+  }
+  // Bare personal names: "Test Demo", "Anna". Language-bearing greetings stay detectable.
+  if (tokens.length <= 2 && NAME_LIKE_RE.test(raw) && !hasLanguageLexiconHit(raw)) {
+    return true;
+  }
+  return false;
+}
+
+function hasLanguageLexiconHit(text: string): boolean {
+  const t = text.toLowerCase();
+  return (
+    /\b(merhaba|selam|randevu|lütfen|teşekkür|adım|hello|please|thanks|thank you|my name is|ik wil|ik zoek|mijn naam|alsjeblieft|jag vill|jag heter|ich möchte|mein name|hallo|goedemorgen)\b/i.test(
+      t
+    ) || /[çğıöşüäöß]/i.test(text)
+  );
 }
 
 /**
@@ -193,8 +286,8 @@ export function detectTextLanguageWithMeta(text: string): TextLanguageDetection 
   }
 
   const enPatterns = [
-    /\b(i want|i would like|i need|can i|appointment|book|schedule|consultation|implant|doctor|dentist|teeth|tooth|filling|whitening|crown|checkup|tomorrow|today|next week|monday|tuesday|wednesday|thursday|friday|saturday|sunday|morning|afternoon|evening|please|thank you|thanks|hello|hi|good morning|my name is|my phone is|my email is)\b/i,
-    /\b(cost|price|how much|location|where are you|contact|whatsapp)\b/i,
+    /\b(i want|i would like|i need|can i|appointment|book|schedule|consultation|implant|implants|doctor|dentist|teeth|tooth|filling|whitening|crown|checkup|tomorrow|today|next week|monday|tuesday|wednesday|thursday|friday|saturday|sunday|morning|afternoon|evening|please|thank you|thanks|hello|hi|good morning|my name is|my phone is|my email is)\b/i,
+    /\b(cost|price|how much|location|where are you|contact|whatsapp|rhinoplasty|hair transplant|from the uk|european side|anatolian side|looking for|interested in)\b/i,
   ];
   // Note: bare yes/no intentionally excluded from EN scoring — they are ambiguous.
 
@@ -217,11 +310,11 @@ export function detectTextLanguageWithMeta(text: string): TextLanguageDetection 
   ];
 
   const nlPatterns = [
-    /\b(ik wil|ik zou|afspraak|behandeling|tandarts|implantaat|alsjeblieft|alstublieft|dank je|dank u|hallo|goedemorgen|hoeveel|kosten|prijs|morgen|vandaag)\b/i,
+    /\b(ik wil|ik zou|ik zoek|ik ben|mijn naam|ik heet|afspraak|behandeling|tandarts|implantaat|implantaten|alsjeblieft|alstublieft|dank je|dank u|hallo|goedemorgen|hoeveel|kosten|prijs|morgen|vandaag|neuscorrectie|haartransplantatie|europese kant|anatolische kant|uit nederland| graag)\b/i,
   ];
 
   const svPatterns = [
-    /\b(jag vill|jag skulle|boka|behandling|tandläkare|snälla|tack|hej|god morgon|hur mycket|kostnad|imorgon|idag)\b/i,
+    /\b(jag vill|jag skulle|jag heter|mitt namn|boka|behandling|tandläkare|snälla|tack|hej|god morgon|hur mycket|kostnad|imorgon|idag|hårtransplantation|näsoperation|europeiska sidan)\b/i,
   ];
 
   let enScore = 0;
@@ -382,6 +475,13 @@ export function resolveConversationLocaleWithMeta(
       "high",
       { switchAccepted: true }
     );
+  }
+
+  // Short / slot answers never switch an established conversation language.
+  if (persistedLang && (isConversationSlotAnswer(params.currentMessage) || words < 3)) {
+    return base(persistedLang, `slot_or_short_keep_persisted:${persistedLang}`, "persisted", "high", {
+      switchRejected: Boolean(detection.locale && detection.locale !== persistedLang),
+    });
   }
 
   // Reject weak "switches" (e.g. WhatsApp? while conversation is Russian)

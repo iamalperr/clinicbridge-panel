@@ -507,6 +507,13 @@ export default function FeelinHealthyLive() {
     };
   });
   // Always send the latest backend session — avoids stale React closures on rapid widget clicks.
+  const requestLanguage = () =>
+    String(
+      (sessionCtxRef.current as { conversationLanguage?: string; language?: string } | null)
+        ?.conversationLanguage ||
+        (sessionCtxRef.current as { language?: string } | null)?.language ||
+        lang
+    );
   const sessionCtxRef = useRef(sessionCtx);
   useEffect(() => {
     sessionCtxRef.current = sessionCtx;
@@ -814,7 +821,7 @@ export default function FeelinHealthyLive() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: bodyAction,
-          language: lang,
+          language: requestLanguage(),
           history: aiMsgs.slice(-10).map((m) => ({ role: m.role === "ai" ? "assistant" : "user", content: m.text })),
           sessionContext: sessionCtxRef.current,
           partnerRef: typeof window !== "undefined" ? (sessionCtxRef.current as any)?.partnerRef : undefined,
@@ -1049,7 +1056,7 @@ export default function FeelinHealthyLive() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: { type: "select_treatment_city", city, value: city, optionId, locale: lang },
-          language: lang,
+          language: requestLanguage(),
           history: aiMsgs.slice(-10).map((m) => ({ role: m.role === "ai" ? "assistant" : "user", content: m.text })),
           sessionContext: sessionCtxRef.current,
         }),
@@ -1113,7 +1120,7 @@ export default function FeelinHealthyLive() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: actionPayload,
-          language: lang,
+          language: requestLanguage(),
           history: aiMsgs.slice(-10).map((m) => ({ role: m.role === "ai" ? "assistant" : "user", content: m.text })),
           sessionContext: sessionCtxRef.current,
         }),
@@ -1168,7 +1175,7 @@ export default function FeelinHealthyLive() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: { type: "privacy_consent_response", action: status, locale: lang },
-          language: lang,
+          language: requestLanguage(),
           history: aiMsgs.slice(-10).map((m) => ({ role: m.role === "ai" ? "assistant" : "user", content: m.text })),
           sessionContext: sessionCtxRef.current,
         }),
@@ -1215,7 +1222,7 @@ export default function FeelinHealthyLive() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: { type: "patient_email_submission", email, locale: lang },
-          language: lang,
+          language: requestLanguage(),
           history: aiMsgs.slice(-10).map((m) => ({ role: m.role === "ai" ? "assistant" : "user", content: m.text })),
           sessionContext: sessionCtxRef.current,
         }),
@@ -1269,7 +1276,7 @@ export default function FeelinHealthyLive() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           message: msg,
-          language: lang,
+          language: requestLanguage(),
           history: aiMsgs.slice(-10).map((m) => ({ role: m.role === "ai" ? "assistant" : "user", content: m.text })),
           sessionContext: sessionCtxRef.current,
         }),

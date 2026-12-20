@@ -627,6 +627,7 @@ export function buildAuthoritativeSystemPrompt(params: {
   contextHint: string;
   selectedClinicKnowledge?: string;
   requiredNextAction?: string;
+  conversationLanguage?: string | null;
 }): string {
   const { policy } = params;
   const enabledIntake = policy.intakePolicy.fields.filter(
@@ -722,7 +723,7 @@ askBudget: ${policy.intakePolicy.askBudget}
 groupedIntake: ${policy.intakePolicy.groupedMode}
 ${feelinHealthyHardRules}
 
-${policy.isFeelinHealthy ? getExplainBeforeAskSystemPolicyBlock("tr") : ""}
+${policy.isFeelinHealthy ? getExplainBeforeAskSystemPolicyBlock(params.conversationLanguage || "en") : ""}
 
 ENABLED INTAKE FIELDS (disabled fields omitted — do not ask them):
 ${intakeText || "Belirtilmedi."}
@@ -750,7 +751,7 @@ STANDART KURALLAR:
 3. ${policy.intakePolicy.askBudget ? "Bütçe sorulabilir." : "Bütçe KESİNLİKLE SORULMAZ."}
 4. En fazla ${policy.clinicLimit} klinik listele. Backend sonucundan fazla klinik uydurma.
 5. Fiyat uydurma. showPriceRange=${policy.pricingPolicy.showPriceRange}. Fiyat bağlamda yoksa: yanıtı kesme; değerlendirme sonrası kişiye özel fiyat + gerekli bilgileri toplama + hızlı/memnuniyet odaklı dönüş sözü ver.
-6. Hastanın konuşma dilinde yanıt ver: tr, en, de, nl veya sv (dil: ${policy.languagePolicy.mode}). Klinik önerme; kriterlere uyan klinikleri listele.
+6. Yanıt dilini conversationLanguage=${params.conversationLanguage || "unset"} olarak kilitle. Kısa/belirsiz cevaplar (Man, 35, OK, isim, e-posta, telefon) dili değiştirmez. Yalnızca kullanıcı açıkça dil değiştirmeyi isterse veya başka dilde en az 3 kelimelik net bir cümle yazarsa dili değiştir. Klinik önerme; kriterlere uyan klinikleri listele. Tek turda tek yanıt üret; aynı soruyu iki dilde tekrarlama.
 7. Tıbbi teşhis koyma; kesin sonuç/fiyat garantisi verme.
 8. KVKK: kişisel/sağlık verisi için requiresConsent kurallarını uygula.
 9. clinic_selected sonrası keşfe dönme; showClinicCards=false.

@@ -52,3 +52,26 @@ export function resolveAgencyConversationLocale(
     "tr"
   );
 }
+
+/** Canonical session language: conversationLanguage wins over the legacy `language` alias. */
+export function readAgencyConversationLanguage(session?: {
+  conversationLanguage?: string | null;
+  language?: string | null;
+} | null): AgencyConversationLocale | null {
+  return (
+    normalizeAgencyConversationLocale(session?.conversationLanguage) ||
+    normalizeAgencyConversationLocale(session?.language)
+  );
+}
+
+export function persistAgencyConversationLanguage<T extends object>(
+  session: T,
+  locale: string
+): T & { conversationLanguage: AgencyConversationLocale; language: AgencyConversationLocale } {
+  const normalized = agencyTurnLocale(locale);
+  return {
+    ...session,
+    conversationLanguage: normalized,
+    language: normalized,
+  };
+}
