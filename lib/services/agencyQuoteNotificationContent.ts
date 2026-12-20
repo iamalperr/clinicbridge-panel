@@ -4,6 +4,9 @@
  */
 
 import { isValidEmail, normalizeEmail } from "../utils/emailValidation";
+import { buildAgencyLeadEmailSubject, summarizeConversation } from "../agency/agencyLeadEmail";
+import { formatCountryLabel } from "../agency/countryIso";
+import { formatCategoryLabel } from "../agency/treatmentTaxonomy";
 
 export type AgencyNotificationStatus =
   | "pending"
@@ -251,9 +254,19 @@ export function buildAgencyQuoteNotificationContent(params: {
   portalUrl: string;
   createdAt?: string | null;
   status?: string | null;
+  leadId?: string | null;
+  language?: string | null;
+  urgency?: string | null;
+  subTreatment?: string | null;
+  conversationSummary?: string | null;
+  partnerRef?: string | null;
+  statusLabel?: string | null;
 }): { subject: string; html: string; text: string } {
   const name = params.patientName || (params.lang === "tr" ? "Bilinmiyor" : "Unknown");
-  const treatment = params.treatmentLabel || (params.lang === "tr" ? "Belirtilmedi" : "Not specified");
+  const treatment = formatCategoryLabel(params.treatmentLabel || "", params.lang) || (params.lang === "tr" ? "Belirtilmedi" : "Not specified");
+  const countryLabel = formatCountryLabel(params.patientCountry, params.lang);
+  const summary = summarizeConversation(params.conversationSummary, 5);
+  const leadRef = params.leadId || params.quoteRequestId;
   const sideLabel = formatIstanbulSideLabel(params.istanbulSide, params.lang);
   const city = params.preferredCity || (params.lang === "tr" ? "Belirtilmedi" : "Not specified");
   const travel = params.travelDate || (params.lang === "tr" ? "Belirtilmedi" : "Not specified");
@@ -264,10 +277,13 @@ export function buildAgencyQuoteNotificationContent(params: {
       ? params.clinicNames
       : [params.lang === "tr" ? "Klinik adı çözümlenemedi" : "Clinic name unresolved"];
 
-  const subject =
-    params.lang === "tr"
-      ? `Yeni Teklif Talebi – ${name} – ${treatment}`
-      : `New Quote Request – ${name} – ${treatment}`;
+  const subject = buildAgencyLeadEmailSubject({
+    leadId: String(leadRef),
+    statusLabel: params.statusLabel || (params.lang === "tr" ? "Teklif talebi" : "Quote request"),
+    treatment: params.treatmentLabel,
+    country: params.patientCountry,
+    locale: params.lang,
+  });
 
   const clinicListHtml = clinics.map((c) => `<li>${escapeHtml(c)}</li>`).join("");
   const clinicListText = clinics.map((c) => `- ${c}`).join("\n");
@@ -280,15 +296,21 @@ export function buildAgencyQuoteNotificationContent(params: {
         <p><strong>Ad Soyad:</strong> ${escapeHtml(name)}</p>
         <p><strong>E-posta:</strong> ${escapeHtml(params.patientEmail || "-")}</p>
         <p><strong>Telefon:</strong> ${escapeHtml(params.patientPhone || "-")}</p>
-        <p><strong>Ülke:</strong> ${escapeHtml(params.patientCountry || "-")}</p>
+        <p><strong>Ülke:</strong> ${escapeHtml(countryLabel || "-")}</p>
+        <p><strong>Dil:</strong> ${escapeHtml(params.language || "-")}</p>
+        <p><strong>Partner ref:</strong> ${escapeHtml(params.partnerRef || "-")}</p>
         <h3 style="border-bottom: 1px solid #e2e8f0; padding-bottom: 8px;">Talep</h3>
+        <p><strong>Lead ref:</strong> ${escapeHtml(String(leadRef))}</p>
         <p><strong>Tedavi:</strong> ${escapeHtml(treatment)}</p>
+        <p><strong>Alt tedavi:</strong> ${escapeHtml(params.subTreatment || "-")}</p>
+        <p><strong>Aciliyet:</strong> ${escapeHtml(params.urgency || "Belirtilmedi")}</p>
         <p><strong>Tercih edilen şehir:</strong> ${escapeHtml(city)}</p>
         ${sideLabel ? `<p><strong>İstanbul yakası:</strong> ${escapeHtml(sideLabel)}</p>` : ""}
         <p><strong>Planlanan seyahat:</strong> ${escapeHtml(travel)}</p>
         <h3 style="border-bottom: 1px solid #e2e8f0; padding-bottom: 8px;">Talep edilen klinikler</h3>
         <ul>${clinicListHtml}</ul>
         <h3 style="border-bottom: 1px solid #e2e8f0; padding-bottom: 8px;">Konuşma</h3>
+        ${summary ? `<pre style="white-space:pre-wrap;font-family:Arial,sans-serif;">${escapeHtml(summary)}</pre>` : ""}
         <p><a href="${escapeHtml(params.portalUrl)}" style="color:#0d9488;font-weight:700;">Portalda kaydı aç</a></p>
         ${params.conversationId ? `<p style="font-size:12px;color:#64748b;">Konuşma ID: ${escapeHtml(params.conversationId)}</p>` : ""}
         <h3 style="border-bottom: 1px solid #e2e8f0; padding-bottom: 8px;">Teklif kaydı</h3>
@@ -301,13 +323,19 @@ export function buildAgencyQuoteNotificationContent(params: {
       `Ad Soyad: ${name}`,
       `E-posta: ${params.patientEmail || "-"}`,
       `Telefon: ${params.patientPhone || "-"}`,
-      `Ülke: ${params.patientCountry || "-"}`,
+      `Ülke: ${countryLabel || "-"}`,
+      `Dil: ${params.language || "-"}`,
+      `Partner ref: ${params.partnerRef || "-"}`,
+      `Lead ref: ${leadRef}`,
       `Tedavi: ${treatment}`,
+      `Alt tedavi: ${params.subTreatment || "-"}`,
+      `Aciliyet: ${params.urgency || "Belirtilmedi"}`,
       `Şehir: ${city}`,
       sideLabel ? `İstanbul yakası: ${sideLabel}` : null,
       `Seyahat: ${travel}`,
       "Talep edilen klinikler:",
       clinicListText,
+      summary ? `Özet:\n${summary}` : null,
       `Portal: ${params.portalUrl}`,
       `Teklif talebi ID: ${params.quoteRequestId}`,
       `Oluşturulma: ${created}`,
@@ -325,15 +353,21 @@ export function buildAgencyQuoteNotificationContent(params: {
       <p><strong>Full name:</strong> ${escapeHtml(name)}</p>
       <p><strong>Email:</strong> ${escapeHtml(params.patientEmail || "-")}</p>
       <p><strong>Phone:</strong> ${escapeHtml(params.patientPhone || "-")}</p>
-      <p><strong>Country:</strong> ${escapeHtml(params.patientCountry || "-")}</p>
+      <p><strong>Country:</strong> ${escapeHtml(countryLabel || "-")}</p>
+      <p><strong>Language:</strong> ${escapeHtml(params.language || "-")}</p>
+      <p><strong>Partner ref:</strong> ${escapeHtml(params.partnerRef || "-")}</p>
       <h3 style="border-bottom: 1px solid #e2e8f0; padding-bottom: 8px;">Request</h3>
+      <p><strong>Lead ref:</strong> ${escapeHtml(String(leadRef))}</p>
       <p><strong>Treatment:</strong> ${escapeHtml(treatment)}</p>
+      <p><strong>Sub-treatment:</strong> ${escapeHtml(params.subTreatment || "-")}</p>
+      <p><strong>Urgency:</strong> ${escapeHtml(params.urgency || "Unspecified")}</p>
       <p><strong>Preferred city:</strong> ${escapeHtml(city)}</p>
       ${sideLabel ? `<p><strong>Istanbul side:</strong> ${escapeHtml(sideLabel)}</p>` : ""}
       <p><strong>Planned travel:</strong> ${escapeHtml(travel)}</p>
       <h3 style="border-bottom: 1px solid #e2e8f0; padding-bottom: 8px;">Requested clinics</h3>
       <ul>${clinicListHtml}</ul>
       <h3 style="border-bottom: 1px solid #e2e8f0; padding-bottom: 8px;">Conversation</h3>
+      ${summary ? `<pre style="white-space:pre-wrap;font-family:Arial,sans-serif;">${escapeHtml(summary)}</pre>` : ""}
       <p><a href="${escapeHtml(params.portalUrl)}" style="color:#0d9488;font-weight:700;">Open record in Portal</a></p>
       ${params.conversationId ? `<p style="font-size:12px;color:#64748b;">Conversation ID: ${escapeHtml(params.conversationId)}</p>` : ""}
       <h3 style="border-bottom: 1px solid #e2e8f0; padding-bottom: 8px;">Quote</h3>
@@ -346,13 +380,19 @@ export function buildAgencyQuoteNotificationContent(params: {
     `Full name: ${name}`,
     `Email: ${params.patientEmail || "-"}`,
     `Phone: ${params.patientPhone || "-"}`,
-    `Country: ${params.patientCountry || "-"}`,
+    `Country: ${countryLabel || "-"}`,
+    `Language: ${params.language || "-"}`,
+    `Partner ref: ${params.partnerRef || "-"}`,
+    `Lead ref: ${leadRef}`,
     `Treatment: ${treatment}`,
+    `Sub-treatment: ${params.subTreatment || "-"}`,
+    `Urgency: ${params.urgency || "Unspecified"}`,
     `City: ${city}`,
     sideLabel ? `Istanbul side: ${sideLabel}` : null,
     `Travel: ${travel}`,
     "Requested clinics:",
     clinicListText,
+    summary ? `Summary:\n${summary}` : null,
     `Portal: ${params.portalUrl}`,
     `Quote request ID: ${params.quoteRequestId}`,
     `Created: ${created}`,
@@ -411,6 +451,64 @@ export function isRetryableNotificationJob(job: {
     return new Date(job.nextAttemptAt).getTime() <= nowMs;
   }
   return false;
+}
+
+export function buildClinicQuoteNotificationContent(params: {
+  lang: "tr" | "en";
+  leadRef: string;
+  treatmentLabel?: string | null;
+  subTreatment?: string | null;
+  country?: string | null;
+  language?: string | null;
+  travelDate?: string | null;
+  medicalNotes?: string | null;
+  contactRevealed?: boolean;
+  patientName?: string | null;
+  patientEmail?: string | null;
+  patientPhone?: string | null;
+}): { subject: string; html: string; text: string } {
+  const treatment = formatCategoryLabel(params.treatmentLabel || "", params.lang);
+  const country = formatCountryLabel(params.country, params.lang);
+  const subject = `[FH-${String(params.leadRef).slice(-6).toUpperCase()}] ${
+    params.lang === "tr" ? "Teklif talebi" : "Quote request"
+  } – ${treatment} – ${country}`;
+  const contactBlock =
+    params.contactRevealed
+      ? params.lang === "tr"
+        ? `<p><strong>Hasta adı:</strong> ${escapeHtml(params.patientName || "-")}</p>
+           <p><strong>E-posta:</strong> ${escapeHtml(params.patientEmail || "-")}</p>
+           <p><strong>Telefon:</strong> ${escapeHtml(params.patientPhone || "-")}</p>`
+        : `<p><strong>Patient name:</strong> ${escapeHtml(params.patientName || "-")}</p>
+           <p><strong>Email:</strong> ${escapeHtml(params.patientEmail || "-")}</p>
+           <p><strong>Phone:</strong> ${escapeHtml(params.patientPhone || "-")}</p>`
+      : params.lang === "tr"
+        ? `<p>Hasta iletişim bilgileri, hasta teklifi onayladıktan sonra paylaşılır.</p>`
+        : `<p>Patient contact details are shared only after the patient approves a quote.</p>`;
+  const html = `
+    <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; color: #1e293b; line-height: 1.6;">
+      <h2>${params.lang === "tr" ? "Yeni teklif talebi" : "New quote request"}</h2>
+      <p><strong>Lead ref:</strong> ${escapeHtml(params.leadRef)}</p>
+      <p><strong>${params.lang === "tr" ? "Tedavi" : "Treatment"}:</strong> ${escapeHtml(treatment)}</p>
+      <p><strong>${params.lang === "tr" ? "Alt tedavi" : "Sub-treatment"}:</strong> ${escapeHtml(params.subTreatment || "-")}</p>
+      <p><strong>${params.lang === "tr" ? "Ülke" : "Country"}:</strong> ${escapeHtml(country)}</p>
+      <p><strong>${params.lang === "tr" ? "Dil" : "Language"}:</strong> ${escapeHtml(params.language || "-")}</p>
+      <p><strong>${params.lang === "tr" ? "Tarih" : "Travel"}:</strong> ${escapeHtml(params.travelDate || "-")}</p>
+      ${params.medicalNotes ? `<p><strong>${params.lang === "tr" ? "Tıbbi notlar" : "Medical notes"}:</strong> ${escapeHtml(params.medicalNotes)}</p>` : ""}
+      ${contactBlock}
+    </div>`;
+  const text = [
+    subject,
+    `Lead ref: ${params.leadRef}`,
+    `Treatment: ${treatment}`,
+    `Sub-treatment: ${params.subTreatment || "-"}`,
+    `Country: ${country}`,
+    `Language: ${params.language || "-"}`,
+    `Travel: ${params.travelDate || "-"}`,
+    params.contactRevealed
+      ? `Name: ${params.patientName || "-"}; Email: ${params.patientEmail || "-"}; Phone: ${params.patientPhone || "-"}`
+      : "Contact details withheld until quote approval",
+  ].join("\n");
+  return { subject, html, text };
 }
 
 function escapeHtml(value: string): string {

@@ -22,10 +22,12 @@ import type { AgencyClinic } from "@/lib/types/agency";
 import type { AgencyMatchingRuleDoc } from "@/lib/types/matching";
 import {
   FEELINHEALTHY_NEVER_RECOMMEND_CLINIC_IDS,
-  PLATFORM_MAX_RECOMMENDED_CLINICS,
   buildFeelinHealthyMigrationRules,
   buildMatchingRuleId,
 } from "@/lib/agency/agencyMatchingRules";
+import { DEFAULT_AGENCY_CLINIC_LIMIT } from "@/lib/agency/agencyClinicLimit";
+import { clinicEligibleForRule } from "@/lib/agency/clinicLocationMatch";
+import { formatCategoryLabel } from "@/lib/agency/treatmentTaxonomy";
 
 const BRANCH_LABELS: Record<string, { tr: string; en: string }> = {
   dental: { tr: "Diş Tedavisi", en: "Dental" },
@@ -102,7 +104,7 @@ export default function AgencyRecommendationRulesPanel({
         setRules(next);
         const d: Record<string, string[]> = {};
         for (const r of next) {
-          d[r.id] = [...(r.clinicIds || [])].slice(0, PLATFORM_MAX_RECOMMENDED_CLINICS);
+          d[r.id] = [...(r.clinicIds || [])].slice(0, DEFAULT_AGENCY_CLINIC_LIMIT);
         }
         setDrafts(d);
         setLoading(false);
@@ -116,8 +118,7 @@ export default function AgencyRecommendationRulesPanel({
     return () => unsub();
   }, [agencyId, isTr]);
 
-  const labelBranch = (b: string) =>
-    (BRANCH_LABELS[b] || { tr: b, en: b })[isTr ? "tr" : "en"];
+  const labelBranch = (b: string) => formatCategoryLabel(b, isTr ? "tr" : "en");
   const labelSide = (s: string) =>
     (SIDE_LABELS[s] || { tr: s, en: s })[isTr ? "tr" : "en"];
   const labelCity = (c: string) =>
@@ -135,24 +136,27 @@ export default function AgencyRecommendationRulesPanel({
     [clinics]
   );
 
-  const setSlot = (ruleId: string, slot: 0 | 1, clinicId: string) => {
+  const setSlot = (ruleId: string, slot: number, clinicId: string) => {
     setDrafts((prev) => {
       const current = [...(prev[ruleId] || [])];
-      while (current.length < PLATFORM_MAX_RECOMMENDED_CLINICS) current.push("");
+      while (current.length < DEFAULT_AGENCY_CLINIC_LIMIT) current.push("");
       current[slot] = clinicId;
-      // Prevent duplicate same clinic in both slots
-      if (slot === 0 && current[1] === clinicId) current[1] = "";
-      if (slot === 1 && current[0] === clinicId) current[0] = "";
-      return { ...prev, [ruleId]: current.filter((x, i) => x || i === 0 || i === 1) };
+      for (let i = 0; i < current.length; i++) {
+        if (i !== slot && current[i] === clinicId) current[i] = "";
+      }
+      return { ...prev, [ruleId]: current };
     });
   };
 
   const swapSlots = (ruleId: string) => {
     setDrafts((prev) => {
       const current = [...(prev[ruleId] || [])];
-      const a = current[0] || "";
-      const b = current[1] || "";
-      return { ...prev, [ruleId]: [b, a].filter(Boolean).length ? [b || "", a || ""] : [] };
+      if (current.length < 2) return prev;
+      const next = [...current];
+      const first = next[0] || "";
+      next[0] = next[1] || "";
+      next[1] = first;
+      return { ...prev, [ruleId]: next };
     });
   };
 
@@ -168,7 +172,7 @@ export default function AgencyRecommendationRulesPanel({
       const clinicIds = (drafts[rule.id] || [])
         .map((id) => String(id || "").trim())
         .filter(Boolean)
-        .slice(0, PLATFORM_MAX_RECOMMENDED_CLINICS);
+        .slice(0, DEFAULT_AGENCY_CLINIC_LIMIT);
 
       const res = await fetch(`/api/agency/${agencyId}/matching-rules`, {
         method: "PUT",
@@ -214,7 +218,7 @@ export default function AgencyRecommendationRulesPanel({
     if (!legacy) return;
     setDrafts((prev) => ({
       ...prev,
-      [rule.id]: [...legacy.clinicIds].slice(0, PLATFORM_MAX_RECOMMENDED_CLINICS),
+      [rule.id]: [...legacy.clinicIds].slice(0, DEFAULT_AGENCY_CLINIC_LIMIT),
     }));
   };
 
@@ -244,8 +248,8 @@ export default function AgencyRecommendationRulesPanel({
       </p>
       <p style={{ fontSize: 12, color: UI_COLORS.textSecondary, marginBottom: 16 }}>
         {isTr
-          ? `Hasta görünümü en fazla ${PLATFORM_MAX_RECOMMENDED_CLINICS} klinik (platform limiti).`
-          : `Patient-facing max is ${PLATFORM_MAX_RECOMMENDED_CLINICS} clinics (platform limit).`}
+          ? `Hasta görünümü en fazla ${DEFAULT_AGENCY_CLINIC_LIMIT} klinik (acenta varsayılanı). Boş kural otomatik eşleşir.`
+          : `Patient-facing max is ${DEFAULT_AGENCY_CLINIC_LIMIT} clinics (agency default). Empty rules auto-match.`}
       </p>
 
       {error && (
@@ -272,10 +276,16 @@ export default function AgencyRecommendationRulesPanel({
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           {sortedRules.map((rule) => {
             const draft = drafts[rule.id] || [];
-            const slot0 = draft[0] || "";
-            const slot1 = draft[1] || "";
-            const optionsFor = (otherSlot: string) =>
-              activeClinics.filter((c) => c.id !== otherSlot);
+            const slots = Array.from({ length: DEFAULT_AGENCY_CLINIC_LIMIT }, (_, i) => draft[i] || "");
+            const eligibleClinics = activeClinics.filter((c) =>
+              clinicEligibleForRule(c, {
+                treatmentBranch: rule.treatmentBranch,
+                city: rule.city,
+                side: rule.side,
+              })
+            );
+            const optionsFor = (slotIndex: number) =>
+              eligibleClinics.filter((c) => !slots.some((id, i) => i !== slotIndex && id === c.id));
 
             return (
               <div
@@ -332,66 +342,48 @@ export default function AgencyRecommendationRulesPanel({
                 <div
                   style={{
                     display: "grid",
-                    gridTemplateColumns: "1fr 1fr auto",
+                    gridTemplateColumns: "1fr 1fr 1fr auto",
                     gap: 10,
                     alignItems: "end",
                   }}
                 >
-                  <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                    <span style={{ fontSize: 11.5, fontWeight: 600, color: UI_COLORS.textMuted }}>
-                      {isTr ? "Klinik 1" : "Clinic 1"}
-                    </span>
-                    <select
-                      value={slot0}
-                      onChange={(e) => setSlot(rule.id, 0, e.target.value)}
-                      style={{
-                        padding: "8px 10px",
-                        borderRadius: 8,
-                        border: `1px solid ${UI_COLORS.border}`,
-                        fontSize: 13,
-                        background: "var(--bg-app)",
-                        color: UI_COLORS.textPrimary,
-                      }}
-                    >
-                      <option value="">{isTr ? "— Seçin —" : "— Select —"}</option>
-                      {optionsFor(slot1).map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {clinicLabel(c)}
+                  {slots.map((slotValue, slotIndex) => (
+                    <label key={slotIndex} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                      <span style={{ fontSize: 11.5, fontWeight: 600, color: UI_COLORS.textMuted }}>
+                        {isTr ? `Klinik ${slotIndex + 1}` : `Clinic ${slotIndex + 1}`}
+                      </span>
+                      <select
+                        value={slotValue}
+                        onChange={(e) => setSlot(rule.id, slotIndex, e.target.value)}
+                        style={{
+                          padding: "8px 10px",
+                          borderRadius: 8,
+                          border: `1px solid ${UI_COLORS.border}`,
+                          fontSize: 13,
+                          background: "var(--bg-app)",
+                          color: UI_COLORS.textPrimary,
+                        }}
+                      >
+                        <option value="">
+                          {slotIndex === 0
+                            ? isTr
+                              ? "— Seçin —"
+                              : "— Select —"
+                            : isTr
+                              ? "— (isteğe bağlı) —"
+                              : "— (optional) —"}
                         </option>
-                      ))}
-                      {slot0 && !activeClinics.some((c) => c.id === slot0) && (
-                        <option value={slot0}>{clinicName(slot0)} (stale)</option>
-                      )}
-                    </select>
-                  </label>
-
-                  <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                    <span style={{ fontSize: 11.5, fontWeight: 600, color: UI_COLORS.textMuted }}>
-                      {isTr ? "Klinik 2" : "Clinic 2"}
-                    </span>
-                    <select
-                      value={slot1}
-                      onChange={(e) => setSlot(rule.id, 1, e.target.value)}
-                      style={{
-                        padding: "8px 10px",
-                        borderRadius: 8,
-                        border: `1px solid ${UI_COLORS.border}`,
-                        fontSize: 13,
-                        background: "var(--bg-app)",
-                        color: UI_COLORS.textPrimary,
-                      }}
-                    >
-                      <option value="">{isTr ? "— (isteğe bağlı) —" : "— (optional) —"}</option>
-                      {optionsFor(slot0).map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {clinicLabel(c)}
-                        </option>
-                      ))}
-                      {slot1 && !activeClinics.some((c) => c.id === slot1) && (
-                        <option value={slot1}>{clinicName(slot1)} (stale)</option>
-                      )}
-                    </select>
-                  </label>
+                        {optionsFor(slotIndex).map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {clinicLabel(c)}
+                          </option>
+                        ))}
+                        {slotValue && !eligibleClinics.some((c) => c.id === slotValue) && (
+                          <option value={slotValue}>{clinicName(slotValue)} (stale)</option>
+                        )}
+                      </select>
+                    </label>
+                  ))}
 
                   <button
                     type="button"

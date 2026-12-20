@@ -2,12 +2,11 @@
  * Agency-managed clinic recommendation rules (AI Eşleştirme).
  *
  * Precedence:
- *  1. Enabled agency dynamic matching rule for treatment+city+side
- *  2. FeelinHealthy legacy curated matrix (FEELINHEALTHY_CURATED_RULES)
+ *  1. Enabled agency dynamic matching rule with at least one clinic
+ *  2. Automatic match: category + city/side + optional sub-treatment + score
  *  3. No-match (empty recommendations)
  *
- * Patient-facing max remains PLATFORM_MAX_RECOMMENDED_CLINICS (2).
- * Agencies cannot raise this ceiling.
+ * Patient-facing max is the agency clinic limit (default 3).
  *
  * Inactive / unlinked configured clinics are skipped — never silently
  * substituted with an unrelated clinic.
@@ -21,9 +20,17 @@ import {
   normalizeTreatmentBranch,
   type CuratedLocationRule,
 } from "./feelinhealthyConfig";
+import { clinicMatchingCategories } from "./treatmentTaxonomy";
+import {
+  DEFAULT_AGENCY_CLINIC_LIMIT,
+  PLATFORM_CLINIC_LIMIT_CEILING,
+  resolveAgencyClinicLimit,
+} from "./agencyClinicLimit";
+import { autoMatchClinics } from "./autoMatchClinics";
 
-/** Hard platform ceiling for patient-facing recommendation cards. */
-export const PLATFORM_MAX_RECOMMENDED_CLINICS = 2;
+/** @deprecated Use DEFAULT_AGENCY_CLINIC_LIMIT. Kept for existing imports. */
+export const PLATFORM_MAX_RECOMMENDED_CLINICS = DEFAULT_AGENCY_CLINIC_LIMIT;
+export { DEFAULT_AGENCY_CLINIC_LIMIT, PLATFORM_CLINIC_LIMIT_CEILING };
 
 export const AGENCY_MATCHING_RULES_SCHEMA_VERSION = 1;
 
@@ -72,7 +79,7 @@ export interface LiveCuratedMatrixRow {
   clinicNames: string[];
 }
 
-export type MatchingResolveSource = "agency_dynamic" | "legacy_curated" | "none";
+export type MatchingResolveSource = "agency_dynamic" | "auto_match" | "legacy_curated" | "none";
 
 export interface AgencyClinicRecommendationResult {
   matchingCuratedClinics: any[];
@@ -174,7 +181,11 @@ export function isFeelinHealthyAgency(opts: {
 }): boolean {
   const slug = String(opts.agencySlug || "").toLowerCase();
   const id = String(opts.agencyId || "").toLowerCase();
-  return slug === "feelinhealthy" || id === "feelinhealthy";
+  return (
+    slug === "feelinhealthy" ||
+    id === "feelinhealthy" ||
+    id === "mfrkejo9fnwuzbuew5rc"
+  );
 }
 
 function normalizeSideForLookup(
@@ -246,8 +257,10 @@ function findClinicById(availableClinics: any[], clinicId: string): any | null {
 }
 
 function clampMax(requested?: number): number {
-  const n = typeof requested === "number" && requested > 0 ? requested : PLATFORM_MAX_RECOMMENDED_CLINICS;
-  return Math.min(n, PLATFORM_MAX_RECOMMENDED_CLINICS);
+  if (typeof requested === "number" && requested > 0) {
+    return resolveAgencyClinicLimit({ requested });
+  }
+  return DEFAULT_AGENCY_CLINIC_LIMIT;
 }
 
 function buildEligibleExtras(
@@ -261,7 +274,7 @@ function buildEligibleExtras(
     if (!isClinicActiveLinked(c)) continue;
     if (all.some((e) => e.id === c.id)) continue;
     const cCity = String(c.location?.city || "").toLowerCase();
-    const cCats = (c.treatmentCategories || []).map((t: string) => String(t).toLowerCase());
+    const cCats = clinicMatchingCategories(c);
     const cityOk =
       !city ||
       cCity.includes(city.toLowerCase()) ||
@@ -305,6 +318,22 @@ function applyDynamicRule(input: {
     if (!isClinicActiveLinked(found)) continue;
     if (matching.some((e) => e.id === found.id)) continue;
     matching.push(found);
+  }
+
+  if (matching.length < maxClinics) {
+    const auto = autoMatchClinics({
+      category: branchKey,
+      city,
+      side: input.side,
+      availableClinics,
+      maxClinics,
+      excludeIds: isFeelinHealthy ? FEELINHEALTHY_NEVER_RECOMMEND_CLINIC_IDS : undefined,
+    });
+    for (const clinic of auto.matching) {
+      if (matching.length >= maxClinics) break;
+      if (matching.some((e) => e.id === clinic.id)) continue;
+      matching.push(clinic);
+    }
   }
 
   const locationRule: CuratedLocationRule | null = {
@@ -352,7 +381,8 @@ export function resolveAgencyClinicRecommendations(input: {
   agencyRules?: AgencyMatchingRule[] | null;
   agencySlug?: string | null;
   agencyId?: string | null;
-  /** Requested max; always clamped to PLATFORM_MAX_RECOMMENDED_CLINICS. */
+  subTreatment?: string | null;
+  /** Requested max; clamped to the agency/platform ceiling. */
   maxClinics?: number;
 }): AgencyClinicRecommendationResult {
   const availableClinics = input.availableClinics || [];
@@ -373,7 +403,8 @@ export function resolveAgencyClinicRecommendations(input: {
     input.side
   );
 
-  if (rule && rule.enabled) {
+  const ruleHasClinics = Boolean(rule && rule.enabled && (rule.clinicIds || []).some((id) => String(id || "").trim()));
+  if (rule && ruleHasClinics) {
     return applyDynamicRule({
       rule,
       branchKey,
@@ -386,6 +417,27 @@ export function resolveAgencyClinicRecommendations(input: {
     });
   }
 
+  const auto = autoMatchClinics({
+    category: branchKey,
+    city: input.city,
+    side: input.side,
+    subTreatment: input.subTreatment,
+    availableClinics,
+    maxClinics,
+    excludeIds: isFH ? FEELINHEALTHY_NEVER_RECOMMEND_CLINIC_IDS : undefined,
+  });
+  if (auto.matching.length > 0) {
+    return {
+      matchingCuratedClinics: auto.matching,
+      allEligibleClinics: auto.eligible,
+      locationRule: null,
+      isUnsupportedLocation: false,
+      supportedLocationsForBranch: supportedLocations,
+      source: "auto_match",
+      matchedRuleId: rule?.id || null,
+    };
+  }
+
   if (isFH) {
     const curated = getCuratedClinicsForFeelinHealthy(
       input.category,
@@ -393,7 +445,6 @@ export function resolveAgencyClinicRecommendations(input: {
       input.side,
       availableClinics
     );
-    // Extra Intermed belt on legacy path for FH aesthetic Europe etc.
     const filtered = curated.matchingCuratedClinics.filter(
       (c: any) => !FEELINHEALTHY_NEVER_RECOMMEND_CLINIC_IDS.has(String(c.id))
     );
@@ -461,7 +512,7 @@ export function sanitizeMatchingClinicIds(
   clinicIds: string[],
   opts?: { max?: number; excludeIds?: ReadonlySet<string> }
 ): string[] {
-  const max = clampMax(opts?.max);
+  const max = resolveAgencyClinicLimit({ requested: opts?.max ?? DEFAULT_AGENCY_CLINIC_LIMIT });
   const exclude = opts?.excludeIds;
   const out: string[] = [];
   for (const raw of clinicIds || []) {

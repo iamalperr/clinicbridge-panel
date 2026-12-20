@@ -1,4 +1,9 @@
 import { getAdminDb } from "@/lib/firebase-admin";
+import { mapTreatmentText } from "@/lib/agency/treatmentTaxonomy";
+import { normalizeCountryToIso } from "@/lib/agency/countryIso";
+import { deriveLeadUrgency } from "@/lib/agency/leadUrgency";
+import { isKnownTestLead } from "@/lib/agency/testLead";
+import { resolveAgencyClinicLimit } from "@/lib/agency/agencyClinicLimit";
 import { resolveAgencyConsentVersion } from "@/lib/services/agencyConsentService";
 import { normalizeEmail, isValidEmail } from "@/lib/utils/emailValidation";
 import { scheduleAndProcessAgencyLeadNotification } from "@/lib/services/agencyNotificationService";
@@ -22,6 +27,8 @@ export interface SubmitLeadInput {
   aiExtractedNotes?: string;
   source?: string;
   sourceUrl?: string;
+  partnerRef?: string;
+  aiAssisted?: boolean;
   selectedCity?: string;
   istanbulSide?: string;
   travelDate?: string;
@@ -53,6 +60,8 @@ export async function submitAgencyLead(input: SubmitLeadInput) {
     aiExtractedNotes,
     source,
     sourceUrl,
+    partnerRef,
+    aiAssisted,
     selectedCity,
     istanbulSide,
     travelDate,
@@ -71,13 +80,14 @@ export async function submitAgencyLead(input: SubmitLeadInput) {
   // Load Agency Matching Config
   const matchingSnap = await adminDb.collection("agencies").doc(agencyId).collection("config").doc("matching").get();
   const matchingConfig = matchingSnap.exists ? matchingSnap.data() : null;
-  const isFeelinHealthyAgency =
-    agencyData.slug === "feelinhealthy" ||
-    String(agencyData.name || "").toLowerCase() === "feelinhealthy";
-  // Public guest FeelinHealthy: hard-cap at 2 clinics for quote comparison.
-  const maxClinics = isFeelinHealthyAgency
-    ? 2
-    : matchingConfig?.maxClinicsToShow || agencyData.settings?.maxClinicsPerTreatmentRequest || 3;
+  const maxClinics = resolveAgencyClinicLimit({
+    matchingMaxClinics:
+      matchingConfig?.maxClinicsToShow === 2 ? undefined : matchingConfig?.maxClinicsToShow,
+    settingsMaxClinics:
+      agencyData.settings?.maxClinicsPerTreatmentRequest === 2
+        ? undefined
+        : agencyData.settings?.maxClinicsPerTreatmentRequest,
+  });
   const routingMode = matchingConfig?.routingMode || "manual";
 
   // Validate Consent — version must match matching-chat / saveConsentRecord default.
@@ -148,11 +158,17 @@ export async function submitAgencyLead(input: SubmitLeadInput) {
       patientPhone: patientPhone || null,
       patientAge: patientAge || null,
       patientGender: patientGender || null,
-      country: country || "Unknown",
+      country: normalizeCountryToIso(country),
+      countryIso: normalizeCountryToIso(country),
       language: language || "en",
-      treatmentCategory: treatmentCategory || "other",
-      treatmentSubcategory: treatmentSubcategory || null,
-      urgency: urgency || "medium",
+      treatmentCategory: mapTreatmentText(treatmentCategory || treatmentSubcategory || "").category || "other",
+      treatmentSubcategory:
+        mapTreatmentText(treatmentSubcategory || treatmentCategory || "").subTreatment || treatmentSubcategory || null,
+      urgency: deriveLeadUrgency({
+        travelDate,
+        message: conversationSummary,
+        explicit: urgency,
+      }),
       conversationSummary: conversationSummary || "",
       conversationId: conversationId,
       aiExtractedNotes: aiExtractedNotes || null,
@@ -164,8 +180,11 @@ export async function submitAgencyLead(input: SubmitLeadInput) {
       statusHistory: [
         { status: routingMode === "manual" ? "waiting_for_assignment" : "new", changedAt: now, note: "Lead created and submitted" },
       ],
-      source: source || "widget",
+      source: source === "widget" || !source ? "ai_widget" : source,
       sourceUrl: sourceUrl || null,
+      partnerRef: partnerRef || null,
+      aiAssisted: aiAssisted !== false,
+      isTest: isKnownTestLead({ patientName, patientEmail: normalizedEmail }),
       selectedCity: selectedCity || null,
       istanbul_side: istanbulSide || null,
       istanbulSide: istanbulSide || null,

@@ -53,12 +53,33 @@ export async function getConversationStats(agencyId: string) {
   
   const snap = await getDocs(q);
   const convos = snap.docs.map(d => d.data() as Conversation);
+
+  const leadsSnap = await getDocs(collection(db, "agencies", agencyId, "leads"));
+  const testLeadIds = new Set(
+    leadsSnap.docs
+      .filter((d) => d.data()?.isTest === true)
+      .map((d) => d.id)
+  );
+  const quotesSnap = await getDocs(collection(db, "agencies", agencyId, "quotes"));
+  const quoteRequests = quotesSnap.docs.filter((d) => {
+    const data = d.data() || {};
+    if (data.isTest === true) return false;
+    if (data.leadId && testLeadIds.has(String(data.leadId))) return false;
+    return true;
+  }).length;
+
+  let appointmentCount = 0;
+  try {
+    const apptSnap = await getDocs(collection(db, "agencies", agencyId, "appointments"));
+    appointmentCount = apptSnap.docs.filter((d) => d.data()?.isTest !== true).length;
+  } catch {
+    appointmentCount = 0;
+  }
   
-  let totalConversations = convos.length;
+  const totalConversations = convos.length;
   let todaysConversations = 0;
   let clinicRecommended = 0;
-  let quoteRequests = 0;
-  let appointments = 0;
+  let appointments = appointmentCount;
   let totalCompletionScore = 0;
   
   const todayStart = new Date();
@@ -66,7 +87,7 @@ export async function getConversationStats(agencyId: string) {
 
   convos.forEach(c => {
     // Check if created today
-    let createdDate = c.createdAt?.toDate ? c.createdAt.toDate() : new Date(c.createdAt);
+    const createdDate = c.createdAt?.toDate ? c.createdAt.toDate() : new Date(c.createdAt);
     if (createdDate >= todayStart) {
       todaysConversations++;
     }
@@ -74,10 +95,7 @@ export async function getConversationStats(agencyId: string) {
     if (c.status === "clinic_recommended" || c.status === "quote_requested" || c.status === "appointment_scheduled") {
       clinicRecommended++;
     }
-    if (c.status === "quote_requested" || c.status === "appointment_scheduled" || c.quoteRequestId) {
-      quoteRequests++;
-    }
-    if (c.status === "appointment_scheduled" || c.appointmentId) {
+    if (appointmentCount === 0 && (c.status === "appointment_scheduled" || c.appointmentId)) {
       appointments++;
     }
     

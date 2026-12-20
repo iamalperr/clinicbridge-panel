@@ -15,10 +15,11 @@ import { FileText, Loader2, AlertCircle, Search, ChevronDown, ChevronUp, Buildin
 import type { QuoteRequest, QuoteStatus } from "@/lib/types/matching";
 import { QUOTE_STATUSES } from "@/lib/types/matching";
 import { TREATMENT_CATEGORIES, type TreatmentCategory } from "@/lib/types/agency";
+import { formatCategoryLabel } from "@/lib/agency/treatmentTaxonomy";
 import { useI18n } from "@/lib/i18n-context";
 
 export default function QuotesPage() {
-  const { profile } = useAuth();
+  const { profile, getToken } = useAuth();
   const { agencyId } = useAgencyWorkspace();
   const { t, language } = useI18n();
   const searchParams = useSearchParams();
@@ -30,7 +31,7 @@ export default function QuotesPage() {
   const [filterStatus, setFilterStatus] = useState("all");
   const [expandedId, setExpandedId] = useState<string | null>(focusQuoteId);
 
-  const catLabel = (cat: string) => TREATMENT_CATEGORIES[cat as TreatmentCategory]?.[language === "tr" ? "tr" : "en"] || cat;
+  const catLabel = (cat: string) => formatCategoryLabel(cat, language);
   const quoteStatusLabel = (s: string) => QUOTE_STATUSES[s as QuoteStatus]?.[language === "tr" ? "tr" : "en"] || s;
 
   useEffect(() => {
@@ -73,8 +74,18 @@ export default function QuotesPage() {
 
   const handleStatusChange = async (quoteId: string, newStatus: QuoteStatus) => {
     if (!agencyId) return;
-    try { await updateQuoteStatus(agencyId, quoteId, newStatus); }
-    catch (err) { console.error("Failed to update quote:", err); }
+    try {
+      const token = await getToken();
+      if (token) {
+        const res = await fetch(`/api/agency/${agencyId}/quotes/${quoteId}/status`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ status: newStatus }),
+        });
+        if (res.ok) return;
+      }
+      await updateQuoteStatus(agencyId, quoteId, newStatus);
+    } catch (err) { console.error("Failed to update quote:", err); }
   };
 
   const statusBadgeVariant = (s: QuoteStatus): "success" | "warning" | "info" | "danger" | "default" => {

@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import type { AgencyClinic, TreatmentCategory, ClinicTreatmentPricing, PriceType } from "@/lib/types/agency";
 import { TREATMENT_CATEGORIES } from "@/lib/types/agency";
+import { clinicMatchingCategories, formatCategoryLabel, formatSubTreatmentLabel } from "@/lib/agency/treatmentTaxonomy";
 
 // ─── Clinic Type Options ────────────────────────────────────────────────────
 const CLINIC_TYPE_OPTIONS = [
@@ -377,7 +378,7 @@ export default function AgencyClinicsPage() {
     }));
   };
 
-  const catLabel = (cat: string) => TREATMENT_CATEGORIES[cat as TreatmentCategory]?.[language === "tr" ? "tr" : "en"] || cat;
+  const catLabel = (cat: string) => formatCategoryLabel(cat, language);
 
   // ─── Loading ──────────────────────────────────────────────────────────
   if (loading) {
@@ -492,9 +493,14 @@ export default function AgencyClinicsPage() {
                     <MapPin size={12} /> {clinic.location?.city}{clinic.location?.country ? `, ${clinic.location.country}` : ""}
                   </div>
                 )}
-                {clinic.treatmentCategories && clinic.treatmentCategories.length > 0 && (
+                {clinicMatchingCategories(clinic).length > 0 && (
                   <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: UI_COLORS.textSecondary }}>
-                    <Stethoscope size={12} /> {clinic.treatmentCategories.map(catLabel).join(", ")}
+                    <Stethoscope size={12} /> {clinicMatchingCategories(clinic).map(catLabel).join(", ")}
+                  </div>
+                )}
+                {(clinic.subTreatments || []).length > 0 && (
+                  <div style={{ fontSize: 12, color: UI_COLORS.textMuted }}>
+                    {(clinic.subTreatments || []).map((item) => formatSubTreatmentLabel(item, language)).filter(Boolean).join(", ")}
                   </div>
                 )}
                 {(() => {

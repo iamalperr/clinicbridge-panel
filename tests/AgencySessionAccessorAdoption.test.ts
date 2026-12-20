@@ -94,23 +94,23 @@ describe("Phase 3 — AgencySessionState accessor adoption", () => {
     expect(policy.conversationState.selectedClinicIds).toEqual(["B"]);
   });
 
-  it("7. quote/panel flow uses canonical selected clinics without changing limit 2", () => {
-    expect(FEELINHEALTHY_CONFIG.guestQuoteClinicSelectionLimit).toBe(2);
+  it("7. quote/panel flow uses canonical selected clinics without changing limit 3", () => {
+    expect(FEELINHEALTHY_CONFIG.guestQuoteClinicSelectionLimit).toBe(3);
     const limited = handleClinicSelectionPanelAction({
       type: "clinic_selection_update",
       action: "select",
-      clinicId: "clinic-c",
-      clinicName: "C",
+      clinicId: "clinic-d",
+      clinicName: "D",
       sessionContext: {
-        selectedClinicIds: ["clinic-a", "clinic-b"],
+        selectedClinicIds: ["clinic-a", "clinic-b", "clinic-c"],
         selectedClinicId: "should-not-expand",
-        lastRecommendedClinicIds: ["clinic-a", "clinic-b", "clinic-c"],
+        lastRecommendedClinicIds: ["clinic-a", "clinic-b", "clinic-c", "clinic-d"],
       },
       locale: "en",
     });
     expect(limited.kind).toBe("error");
     expect(limited.httpStatus).toBe(400);
-    expect(limited.sessionContext.selectedClinicIds).toEqual(["clinic-a", "clinic-b"]);
+    expect(limited.sessionContext.selectedClinicIds).toEqual(["clinic-a", "clinic-b", "clinic-c"]);
 
     const keyed = routeClinicCardAction({
       payload: {

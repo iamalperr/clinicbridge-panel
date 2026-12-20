@@ -41,6 +41,7 @@ import type {
   AgencyKnowledgeCategory, AgencyKnowledgeLanguage, AgencyKnowledgePriority, AgencyKnowledgeRecord
 } from "@/lib/types/agency";
 import { TREATMENT_CATEGORIES } from "@/lib/types/agency";
+import { formatCategoryLabel } from "@/lib/agency/treatmentTaxonomy";
 
 // ─── Shared Components ──────────────────────────────────────────────────────
 function ToggleSwitch({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
@@ -639,7 +640,7 @@ export default function ClinicProfilePage() {
     }
   };
 
-  const catLabel = (cat: string) => TREATMENT_CATEGORIES[cat as TreatmentCategory]?.[language === "tr" ? "tr" : "en"] || cat;
+  const catLabel = (cat: string) => formatCategoryLabel(cat, language);
 
   // ─── Loading ──────────────────────────────────────────────────────────
   if (loading) {

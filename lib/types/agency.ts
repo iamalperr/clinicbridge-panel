@@ -47,6 +47,8 @@ export type LeadStatus =
   | "quote_requested"
   | "appointment_requested"
   | "converted"
+  | "treatment_completed"
+  | "commission_invoiced"
   | "lost";
 
 export const LEAD_STATUSES: Record<LeadStatus, { tr: string; en: string; color: string }> = {
@@ -58,16 +60,19 @@ export const LEAD_STATUSES: Record<LeadStatus, { tr: string; en: string; color: 
   quote_requested:          { tr: "Teklif İstendi",       en: "Quote Requested",       color: "#6366f1" },
   appointment_requested:    { tr: "Randevu İstendi",      en: "Appointment Requested", color: "#ec4899" },
   converted:                { tr: "Dönüşüm",             en: "Converted",             color: "#22c55e" },
+  treatment_completed:      { tr: "Tedavi Yapıldı",      en: "Treatment Completed",   color: "#0f766e" },
+  commission_invoiced:      { tr: "Komisyon Faturalandı", en: "Commission Invoiced",  color: "#065f46" },
   lost:                     { tr: "Kayıp",                en: "Lost",                  color: "#ef4444" },
 };
 
-export type LeadUrgency = "low" | "medium" | "high" | "emergency";
+export type LeadUrgency = "low" | "medium" | "high" | "emergency" | "unspecified";
 
 export const LEAD_URGENCIES: Record<LeadUrgency, { tr: string; en: string; color: string }> = {
   low:       { tr: "Düşük",    en: "Low",       color: "#94a3b8" },
   medium:    { tr: "Orta",     en: "Medium",    color: "#f59e0b" },
   high:      { tr: "Yüksek",   en: "High",      color: "#ef4444" },
   emergency: { tr: "Acil",     en: "Emergency", color: "#dc2626" },
+  unspecified: { tr: "Belirtilmedi", en: "Unspecified", color: "#94a3b8" },
 };
 
 // ─── Agency ─────────────────────────────────────────────────────────────────
@@ -115,6 +120,9 @@ export interface AgencySettings {
   /** Canonical quote-request notification configuration (Portal Settings). */
   quoteNotificationSettings?: QuoteNotificationSettings;
   defaultLocale?: string;
+  dailyDigestEnabled?: boolean;
+  partnerRefParams?: string[];
+  replyToEmail?: string;
 }
 
 export interface Agency {
@@ -300,7 +308,10 @@ export interface AgencyClinic {
   longDescription?: string;
   supportedLanguages: string[];
   treatmentCategories: TreatmentCategory[];
+  /** Matching categories. Kept in sync with treatmentCategories. */
+  categories?: TreatmentCategory[];
   subTreatments?: string[];
+  facilityType?: string;
   targetPatientCountries?: string[];
   accreditation?: string[];
   rating?: number;
@@ -357,7 +368,7 @@ export interface ClinicTreatmentPricing {
 
 // ─── Lead ───────────────────────────────────────────────────────────────────
 
-export type LeadSource = "widget" | "whatsapp" | "manual" | "api";
+export type LeadSource = "ai_widget" | "widget" | "whatsapp" | "manual" | "api";
 
 export interface LeadStatusHistoryEntry {
   status: LeadStatus;
@@ -419,6 +430,10 @@ export interface Lead {
   // Source
   source: LeadSource;
   sourceUrl?: string;
+  partnerRef?: string | null;
+  aiAssisted?: boolean;
+  isTest?: boolean;
+  countryIso?: string;
 
   // Email / notification delivery (agency quote + patient acknowledgement)
   notificationStatus?: string | null;

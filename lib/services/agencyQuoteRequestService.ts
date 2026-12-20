@@ -12,7 +12,10 @@ import {
 } from "@/lib/agency/leadQuoteArchitecture";
 import { submitAgencyLead } from "@/lib/services/leadSubmissionService";
 import { pickOfficialClinicName } from "@/lib/services/agencyQuoteNotificationContent";
-import { scheduleAndProcessAgencyLeadNotification } from "@/lib/services/agencyNotificationService";
+import {
+  notifyClinicsOfQuoteRequest,
+  scheduleAndProcessAgencyLeadNotification,
+} from "@/lib/services/agencyNotificationService";
 import { scheduleAndProcessPatientLeadNotification } from "@/lib/services/patientNotificationService";
 import {
   FEELINHEALTHY_CONFIG,
@@ -46,6 +49,8 @@ export interface PersistAgencyQuoteRequestInput {
   conversationSummary?: string | null;
   source?: string;
   sourceUrl?: string | null;
+  partnerRef?: string | null;
+  aiAssisted?: boolean;
 }
 
 export interface PersistAgencyQuoteRequestResult {
@@ -142,14 +147,33 @@ export async function persistAgencyQuoteRequest(
       treatmentCategory: input.treatmentCategory || undefined,
       treatmentSubcategory: input.treatmentSubcategory || undefined,
       conversationSummary: input.conversationSummary || undefined,
-      source: input.source || "widget",
+      source: input.source || "ai_widget",
       sourceUrl: input.sourceUrl || undefined,
+      partnerRef: input.partnerRef || undefined,
+      aiAssisted: input.aiAssisted !== false,
       selectedCity: input.selectedCity || undefined,
       istanbulSide: input.istanbulSide || undefined,
       travelDate: input.travelDate || undefined,
       deferNotifications: true,
     });
     const leadId = leadResult.leadId;
+    try {
+      const consentSnap = await adminDb
+        .collection("agencies")
+        .doc(input.agencyId)
+        .collection("consents")
+        .where("sessionId", "==", input.conversationId)
+        .limit(1)
+        .get();
+      if (!consentSnap.empty) {
+        await consentSnap.docs[0].ref.set({ leadId, updatedAt: new Date().toISOString() }, { merge: true });
+      }
+    } catch (consentBindErr) {
+      console.warn(
+        "[persistAgencyQuoteRequest] consent lead bind failed",
+        consentBindErr instanceof Error ? consentBindErr.message : consentBindErr
+      );
+    }
     const clinicNames = await resolveClinicNames(input.agencyId, clinicIds);
     const now = new Date().toISOString();
 
@@ -305,6 +329,16 @@ export async function persistAgencyQuoteRequest(
       const settled = await Promise.allSettled([
         scheduleAndProcessAgencyLeadNotification(input.agencyId, leadId, { quoteId }),
         scheduleAndProcessPatientLeadNotification(input.agencyId, leadId, { quoteId }),
+        notifyClinicsOfQuoteRequest({
+          agencyId: input.agencyId,
+          leadId,
+          clinicIds,
+          treatmentCategory: input.treatmentCategory,
+          subTreatment: input.treatmentSubcategory,
+          country: input.country,
+          language: input.language,
+          travelDate: input.travelDate,
+        }),
       ]);
       for (const result of settled) {
         if (result.status === "rejected") {

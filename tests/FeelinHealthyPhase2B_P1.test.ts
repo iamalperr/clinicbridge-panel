@@ -123,7 +123,7 @@ describe("Fix 1 — Intermed excluded from FeelinHealthy curated recommendations
     );
   });
 
-  it("still surfaces other European aesthetic partners and keeps guest cap 2", () => {
+  it("still surfaces other European aesthetic partners and keeps guest cap 3", () => {
     const res = getCuratedClinicsForFeelinHealthy(
       "rhinoplasty",
       "istanbul",
@@ -285,7 +285,7 @@ describe("Fix 4 / Golden F — post-quote membership message idempotency", () =>
       agencyDisplayName: "FeelinHealthy",
       maxClinics: resolveGuestQuoteClinicLimit(),
     });
-    expect(msg).toMatch(/en fazla 2 klinik/i);
+    expect(msg).toMatch(/en fazla 3 klinik/i);
     expect(msg).toContain(String(resolveGuestQuoteClinicLimit()));
     expect(msg.toLowerCase()).toContain("ücretsiz üye");
 

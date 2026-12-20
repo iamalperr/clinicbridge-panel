@@ -416,9 +416,9 @@ describe("P0 state invariants", () => {
     ).toBe(true);
   });
 
-  it("Invariant 4 — guest clinic limits stay at 2", () => {
-    expect(FEELINHEALTHY_CONFIG.maxGuestClinics).toBe(2);
-    expect(FEELINHEALTHY_CONFIG.guestQuoteClinicSelectionLimit).toBe(2);
+  it("Invariant 4 — guest clinic limits stay at 3", () => {
+    expect(FEELINHEALTHY_CONFIG.maxGuestClinics).toBe(3);
+    expect(FEELINHEALTHY_CONFIG.guestQuoteClinicSelectionLimit).toBe(3);
   });
 
   it("Invariant 5 — consent is never bypassed by an informational interruption", () => {

@@ -53,7 +53,7 @@ export default function AgencySettingsPage() {
         
         setPrivacyMode(a.privacySettings?.mode || "kvkk");
         setPrivacyRequired(a.privacySettings?.requiredBeforePersonalData !== false);
-        setPrivacyConsentTextTr(a.privacySettings?.consentTextTr || "Size uygun klinikleri önerebilmemiz ve talebinizi değerlendirebilmemiz için paylaşacağınız kişisel ve sağlıkla ilgili verileri işlememize yönelik onayınıza ihtiyacımız bulunuyor. Aydınlatma metnini inceleyerek devam edebilirsiniz.");
+        setPrivacyConsentTextTr(a.privacySettings?.consentTextTr || "Kriterlerinize uyan klinikleri listeleyebilmemiz ve talebinizi değerlendirebilmemiz için paylaşacağınız kişisel ve sağlıkla ilgili verileri işlememize yönelik onayınıza ihtiyacımız bulunuyor. Aydınlatma metnini inceleyerek devam edebilirsiniz.");
         setPrivacyConsentTextEn(a.privacySettings?.consentTextEn || "We need your consent to process the personal and health-related information you may share so that we can recommend suitable clinics and evaluate your request. You can review the privacy notice before continuing.");
         setPrivacyNoticeUrlTr(a.privacySettings?.noticeUrlTr || a.privacyUrl || "");
         setPrivacyNoticeUrlEn(a.privacySettings?.noticeUrlEn || "");
@@ -70,7 +70,7 @@ export default function AgencySettingsPage() {
     try {
       await updateAgency(agencyId, {
         name,
-        domain,
+        domain: (await import("@/lib/widget/normalizeHost")).normalizeHost(domain) || domain.trim(),
         branding: { primaryColor },
         privacyUrl,
         supportedLanguages: languages,
@@ -123,6 +123,8 @@ export default function AgencySettingsPage() {
     { code: "es", label: "Español" },
     { code: "fr", label: "Français" },
     { code: "ru", label: "Русский" },
+    { code: "nl", label: "Nederlands" },
+    { code: "sv", label: "Svenska" },
   ];
 
   return (

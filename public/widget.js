@@ -38,7 +38,7 @@
   }
   if (w.__cbwLoaded) return;
 
-  var scriptEl = d.currentScript || d.querySelector('script[data-preview-id], script[data-clinic-id]');
+  var scriptEl = d.currentScript || d.querySelector('script[data-preview-id], script[data-clinic-id], script[data-agency-id], script[data-agency-slug]');
   var previewId = (scriptEl && scriptEl.dataset.previewId) || '';
 
   // ── Domain guard ─────────────────────────────────────────────────────────────
@@ -54,7 +54,8 @@
 
   w.__cbwLoaded = true;
 
-  var clinicId  = previewId ? ('preview_' + previewId) : ((scriptEl && scriptEl.dataset.clinicId) || 'demo');
+  var agencySlug = (scriptEl && (scriptEl.dataset.agencyId || scriptEl.dataset.agencySlug)) || '';
+  var clinicId  = previewId ? ('preview_' + previewId) : ((scriptEl && scriptEl.dataset.clinicId) || agencySlug || 'demo');
   var previewTitle = (scriptEl && scriptEl.dataset.previewTitle) || '';
   var previewColor = (scriptEl && scriptEl.dataset.previewColor) || '';
   // Explicit embed locale: data-language or data-locale ("tr" | "en")
@@ -66,6 +67,36 @@
   var VERSION   = '6.4.1';
   /* ── Session ID ── */
   var sessionId = 'sess_' + Date.now() + '_' + Math.random().toString(36).slice(2, 9);
+
+  function readPartnerRef() {
+    try {
+      var params = new URLSearchParams(w.location.search || '');
+      var names = ['ref', 'partner', 'utm_source'];
+      var found = '';
+      for (var i = 0; i < names.length; i++) {
+        var v = (params.get(names[i]) || '').trim();
+        if (v) { found = v.slice(0, 120); break; }
+      }
+      var key = 'cb_partner_ref';
+      if (found) {
+        var payload = JSON.stringify({ v: found, exp: Date.now() + 30 * 24 * 60 * 60 * 1000 });
+        try { w.localStorage.setItem(key, payload); } catch (e1) {}
+        try { d.cookie = key + '=' + encodeURIComponent(payload) + ';path=/;max-age=' + (30 * 24 * 60 * 60); } catch (e2) {}
+        return found;
+      }
+      try {
+        var stored = w.localStorage.getItem(key);
+        if (stored) {
+          var parsed = JSON.parse(stored);
+          if (parsed && parsed.v && (!parsed.exp || parsed.exp > Date.now())) return String(parsed.v);
+        }
+      } catch (e3) {}
+    } catch (e) {}
+    return '';
+  }
+  var partnerRef = readPartnerRef();
+  var agencySession = { sessionId: sessionId, partnerRef: partnerRef || undefined };
+  var pendingAgencyAction = null;
 
   console.log('[WIDGET_VERSION]', {
     commit: 'live-support-buttons',
@@ -91,11 +122,23 @@
        5. clinic defaultLanguage (when not "auto")
        6. product default ("en")
   ──────────────────────────────────────────────────────────────────────────── */
+  function agencyConsentLabel(lang, action) {
+    var labels = {
+      tr: { accept: 'Kabul Ediyorum', decline: 'Reddediyorum' },
+      en: { accept: 'I Accept', decline: 'I Decline' },
+      de: { accept: 'Ich stimme zu', decline: 'Ich lehne ab' },
+      nl: { accept: 'Ik ga akkoord', decline: 'Ik weiger' },
+      sv: { accept: 'Jag godkänner', decline: 'Jag avböjer' }
+    };
+    var pack = labels[lang] || labels.en;
+    return pack[action] || labels.en[action];
+  }
+
   function normalizeLocale(raw) {
     if (!raw || typeof raw !== 'string') return null;
     var primary = raw.trim().toLowerCase().replace(/_/g, '-').split('-')[0];
-    if (primary === 'tr' || primary === 'en') return primary;
-    if (previewId && (primary === 'de' || primary === 'ar' || primary === 'ru')) return primary;
+    if (primary === 'tr' || primary === 'en' || primary === 'nl' || primary === 'sv' || primary === 'de') return primary;
+    if (previewId && (primary === 'ar' || primary === 'ru')) return primary;
     return null;
   }
 
@@ -218,6 +261,26 @@
       consentTitle: 'Конфиденциальность', consentText: 'Прочитайте {LINK}.',
       consentLinkText: 'уведомление', consentAccept: 'Принять', consentDecline: 'Отклонить',
     },
+    nl: {
+      online: 'Online', justNow: 'Zojuist', send: 'Versturen',
+      powered: 'Mogelijk gemaakt door ClinicBridge AI',
+      noReply: 'Sorry, ik kan nu niet antwoorden. Bel de kliniek.',
+      connErr: 'Verbindingsfout. Bel de kliniek rechtstreeks.',
+      closeAria: 'Sluiten', openAria: 'Assistent openen',
+      consentTitle: 'Privacy en gegevensbescherming',
+      consentText: 'Informatie die u deelt met onze AI-assistent kan worden verwerkt om de service te verbeteren. Door verder te gaan bevestigt u dat u de {LINK} heeft gelezen en aanvaard.',
+      consentLinkText: 'privacyverklaring', consentAccept: 'Accepteren en doorgaan', consentDecline: 'Weigeren',
+    },
+    sv: {
+      online: 'Online', justNow: 'Nyss', send: 'Skicka',
+      powered: 'Drivs av ClinicBridge AI',
+      noReply: 'Jag kan inte svara just nu. Ring kliniken.',
+      connErr: 'Anslutningsfel. Ring kliniken direkt.',
+      closeAria: 'Stäng', openAria: 'Öppna assistenten',
+      consentTitle: 'Integritet och dataskydd',
+      consentText: 'Information du delar med vår AI-assistent kan behandlas för att förbättra tjänsten. Genom att fortsätta bekräftar du att du har läst och godkänt {LINK}.',
+      consentLinkText: 'integritetsmeddelandet', consentAccept: 'Godkänn och fortsätt', consentDecline: 'Avböj',
+    },
   };
 
   var PREVIEW_CHIPS = [
@@ -259,6 +322,18 @@
       inputPlaceholder: 'Напишите сообщение...',
       tooltipMessage: 'Здравствуйте, чем мы можем помочь?',
       quickActions: ['Хочу записаться', 'Какие есть услуги?', 'Где находится клиника?'],
+    },
+    nl: {
+      greetingMessage: 'Hallo! Hoe kunnen we u helpen?',
+      inputPlaceholder: 'Typ een bericht...',
+      tooltipMessage: 'Hallo, hoe kunnen we u helpen?',
+      quickActions: ['Ik wil een afspraak', 'Welke behandelingen bieden jullie?', 'Waar is de kliniek?'],
+    },
+    sv: {
+      greetingMessage: 'Hej! Hur kan vi hjälpa dig?',
+      inputPlaceholder: 'Skriv ett meddelande...',
+      tooltipMessage: 'Hej, hur kan vi hjälpa dig?',
+      quickActions: ['Jag vill boka en tid', 'Vilka behandlingar erbjuder ni?', 'Var ligger kliniken?'],
     },
   };
 
@@ -316,7 +391,7 @@
       });
       return;
     }
-    fetch(API_BASE + '/api/public/widget-settings/' + clinicId, {
+    fetch(API_BASE + (agencySlug ? '/api/public/agency-widget-settings/' + agencySlug : '/api/public/widget-settings/' + clinicId), {
       cache:   'no-store',
       headers: { Accept: 'application/json' },
     })
@@ -337,10 +412,17 @@
     s.showBubbles = sb;
 
     // Merge i18n messages
-    var msgs = { tr: Object.assign({}, DEF_MSG.tr), en: Object.assign({}, DEF_MSG.en) };
+    var msgs = {
+      tr: Object.assign({}, DEF_MSG.tr),
+      en: Object.assign({}, DEF_MSG.en),
+      nl: Object.assign({}, DEF_MSG.nl),
+      sv: Object.assign({}, DEF_MSG.sv),
+    };
     if (cfg.messages) {
       if (cfg.messages.tr) msgs.tr = Object.assign({}, DEF_MSG.tr, cfg.messages.tr);
       if (cfg.messages.en) msgs.en = Object.assign({}, DEF_MSG.en, cfg.messages.en);
+      if (cfg.messages.nl) msgs.nl = Object.assign({}, DEF_MSG.nl, cfg.messages.nl);
+      if (cfg.messages.sv) msgs.sv = Object.assign({}, DEF_MSG.sv, cfg.messages.sv);
     }
     // Back-compat: if old config has flat welcomeMessage/placeholder and no messages.tr
     if (cfg.welcomeMessage && !cfg.messages) msgs.tr.greetingMessage  = cfg.welcomeMessage;
@@ -1127,11 +1209,22 @@
           shadowRoot.getElementById('cbw-chat').style.display = 'flex';
           var inp = shadowRoot.getElementById('cbw-input');
           if (inp) inp.focus();
+          if (agencySlug) {
+            pendingAgencyAction = { type: 'privacy_consent_response', action: 'accept', locale: resolvedLang };
+            send(shadowRoot, agencyConsentLabel(resolvedLang, 'accept'));
+          }
         });
       }
       var consentDecline = shadowRoot.getElementById('cbw-consent-decline');
       if (consentDecline) {
         consentDecline.addEventListener('click', function () {
+          if (agencySlug) {
+            shadowRoot.getElementById('cbw-consent').style.display = 'none';
+            shadowRoot.getElementById('cbw-chat').style.display = 'flex';
+            pendingAgencyAction = { type: 'privacy_consent_response', action: 'decline', locale: resolvedLang };
+            send(shadowRoot, agencyConsentLabel(resolvedLang, 'decline'));
+            return;
+          }
           closePanel(shadowRoot);
         });
       }
@@ -1242,7 +1335,7 @@
       }
 
       console.log('[WIDGET_CHAT_ENDPOINT]', previewId ? '/api/public/preview/chat' : API_BASE + '/api/public/chat');
-      var chatEndpoint = previewId ? '/api/public/preview/chat' : (API_BASE + '/api/public/chat');
+      var chatEndpoint = previewId ? '/api/public/preview/chat' : (agencySlug ? (API_BASE + '/api/public/agency/' + agencySlug + '/matching-chat') : (API_BASE + '/api/public/chat'));
       var chatBody = previewId
         ? {
             previewId: previewId,
@@ -1261,8 +1354,13 @@
             pendingAction:         currentPendingAction || undefined,
             traceId:               traceId,
             clientMessageId:       clientMessageId,
-            originUrl:             w.location.origin
+            originUrl:             w.location.origin,
+            partnerRef:            partnerRef || undefined,
+            pageSearch:            w.location.search || undefined,
+            sessionContext:        agencySlug ? agencySession : undefined,
+            action:                agencySlug ? (pendingAgencyAction || undefined) : undefined
           };
+      pendingAgencyAction = null;
       console.log('[WIDGET_REQUEST_STARTED]', {
         endpoint: chatEndpoint,
         method: 'POST',
@@ -1286,6 +1384,7 @@
       })
       .then(function (result) {
         var data = result.data;
+        if (agencySlug && data && data.sessionContext) agencySession = data.sessionContext;
         
         if (isConfirmationSubmit && pendingApptData) {
           console.log('[APPOINTMENT_CONFIRMATION_RESPONSE]', {
@@ -1331,6 +1430,31 @@
 
         chatHistory.push({ role: 'assistant', content: reply });
         appendMsg(shadowRoot, reply, false, '', false);
+        if (agencySlug && data && data.type === 'consent_request') {
+          var consentEl = shadowRoot.getElementById('cbw-consent');
+          var chatEl = shadowRoot.getElementById('cbw-chat');
+          if (consentEl) consentEl.style.display = 'flex';
+          if (chatEl) chatEl.style.display = 'none';
+        }
+        if (agencySlug && data && data.showClinicCards && Array.isArray(data.clinics) && data.clinics.length) {
+          function escHtml(v) {
+            return String(v || '').replace(/[&<>"']/g, function (ch) {
+              return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch];
+            });
+          }
+          var cardsHtml = data.clinics.map(function (c) {
+            var name = escHtml(c.clinicName || c.name || '');
+            var type = escHtml(c.clinicType || '');
+            var loc = escHtml(c.location || '');
+            var score = c.matchScore ? (' · ' + escHtml(c.matchScore)) : '';
+            var href = String(c.profileUrl || c.profilePath || '');
+            var safeHref = /^https:\/\//i.test(href) ? href : '';
+            var profileLabel = ({ tr: 'Profil', en: 'Profile', de: 'Profil', nl: 'Profiel', sv: 'Profil' })[lang] || 'Profile';
+            var link = safeHref ? ('<div><a href="' + escHtml(safeHref) + '" target="_blank" rel="noopener noreferrer">' + profileLabel + '</a></div>') : '';
+            return '<div style="border:1px solid #e2e8f0;border-radius:10px;padding:10px;margin-top:8px;background:#fff;"><strong>' + name + '</strong><div style="font-size:12px;color:#64748b;">' + type + (loc ? ' · ' + loc : '') + score + '</div>' + link + '</div>';
+          }).join('');
+          appendMsg(shadowRoot, cardsHtml, false, '', false);
+        }
         if (!previewId) renderLiveSupportButtons(shadowRoot, data);
         if (previewId && data && typeof data.uiLanguage === 'string') {
           applyResolvedLocale(data.uiLanguage, 'preview-conversation', true);

@@ -160,7 +160,7 @@ describe("FeelinHealthy Conversion & Additional Clinics Calculation", () => {
     const res = calculateAdditionalCountAndConversion(6, 2, "tr");
     expect(res.additionalCount).toBe(4);
     expect(res.conversionMessage).toMatch(/FeelinHealthy yapay zeka asistanı/i);
-    expect(res.conversionMessage).toMatch(/2 öneri sunuyor/);
+    expect(res.conversionMessage).toMatch(/2 klinik listeliyor/);
     expect(res.conversionMessage).toMatch(/ücretsiz üye/i);
     expect(res.ctaText).toBe("Daha Fazla Teklif Al");
   });

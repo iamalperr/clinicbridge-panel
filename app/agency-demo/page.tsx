@@ -108,7 +108,7 @@ const TEXTS: Record<Lang, Record<string, string>> = {
     "ai.typing": "ClinicBridge AI yazıyor...",
 
     // Results
-    "results.title": "AI Klinik Önerileri",
+    "results.title": "Size uygun klinikler",
     "results.subtitle": "ClinicBridge AI tarafından sizin için eşleştirilen klinikler",
     "results.matchScore": "AI Eşleşme",
     "results.priceRange": "Tahmini Fiyat",
@@ -1477,8 +1477,8 @@ export default function AgencyDemoPage() {
                           <div style={{ marginTop: 16, padding: "16px", background: C.tealBg, borderRadius: 16, border: `1px solid ${C.tealBorder}` }}>
                             <p style={{ fontSize: 13, color: C.navy, fontWeight: 600, marginBottom: 12, textAlign: "center" }}>
                               {lang === "tr" 
-                                ? `Nasıl ilerlemek istersiniz? (En fazla 2 klinik seçebilirsiniz)` 
-                                : `How would you like to proceed? (Max 2 clinics allowed)`}
+                                ? `Nasıl ilerlemek istersiniz? (En fazla 3 klinik seçebilirsiniz)` 
+                                : `How would you like to proceed? (Max 3 clinics allowed)`}
                             </p>
                             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                               <button

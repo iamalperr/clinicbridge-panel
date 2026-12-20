@@ -856,8 +856,8 @@ export function inferTreatmentFromText(text?: string | null): string | null {
     .normalize("NFC");
 
   const rules: Array<{ id: string; patterns: RegExp[] }> = [
-    { id: "implant", patterns: [/\bimplant\b/, /diş implant/, /dis implant/, /dental implant/] },
-    { id: "hair_transplant", patterns: [/sa[cç]\s*ekim/, /hair\s*transplant/, /\bfue\b/, /\bdhi\b/] },
+    { id: "implant", patterns: [/\bimplant/, /diş implant/, /dis implant/, /dental implant/, /tandimplantaat/, /tandimplantat/, /zahnimplantat/] },
+    { id: "hair_transplant", patterns: [/sa[cç]\s*ekim/, /hair\s*transplant/, /haartransplant/, /hårtransplant/, /haar\s*transplant/, /\bfue\b/, /\bdhi\b/] },
     {
       id: "aesthetic_surgery",
       patterns: [
@@ -876,11 +876,15 @@ export function inferTreatmentFromText(text?: string | null): string | null {
         /kal[cç]a\s*b[uü]y[uü]t/,
         /\bbbl\b/,
         /butt\s*(lift|aug)/,
+        /neuscorrectie/,
+        /esthetisch/,
+        /plastische chirurgie/,
+        /estetisk/,
       ],
     },
-    { id: "dental", patterns: [/\b(zirkonyum|kaplama|veneers?|crowns?|diş|dis tedavi|dental)\b/] },
-    { id: "ivf", patterns: [/\b(tüp bebek|tup bebek|\bivf\b|fertility)\b/] },
-    { id: "eye_treatments", patterns: [/\b(göz|goz|lasik|katarakt|\beye\b)\b/] },
+    { id: "dental", patterns: [/\b(zirkonyum|kaplama|veneers?|crowns?|diş|dis tedavi|dental|tandarts|tandvård|zahnarzt)\b/] },
+    { id: "ivf", patterns: [/\b(tüp bebek|tup bebek|\bivf\b|fertility|ivf-behandling)\b/] },
+    { id: "eye_treatments", patterns: [/\b(göz|goz|lasik|katarakt|\beye\b|oogbehandeling|ögon)\b/] },
     { id: "obesity", patterns: [/\b(obezite|bariatrik|tüp mide|tup mide)\b/] },
   ];
 

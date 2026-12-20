@@ -26,6 +26,20 @@ export {
   classifyTechnicalFallbackError,
   fallbackReasonForErrorCategory,
   logTechnicalFallbackEvent,
+  describeTechnicalError,
+  technicalErrorCodeFor,
+  type TechnicalErrorDetails,
+  type TechnicalFailureStep,
   type TechnicalFallbackCategory,
   type TechnicalFallbackErrorCategory,
 } from "./technicalFallback";
+export {
+  applySamePatientRescheduleCarryover,
+  buildLastSubmittedAppointmentSnapshot,
+  detectSameTreatmentReference,
+  formatRescheduleConfirmationMessage,
+  formatSameTreatmentMissingClarification,
+  resolveLastSubmittedAppointment,
+  shouldApplyExtractedTreatmentOnReschedule,
+  type LastSubmittedAppointment,
+} from "./samePatientReschedule";

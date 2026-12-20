@@ -24,6 +24,19 @@ export default function AgencyKnowledgePage({ params }: PageProps) {
   const [locations, setLocations] = useState<AgencyLocation[]>([]);
   const [documents, setDocuments] = useState<KnowledgeDocument[]>([]);
   const [loading, setLoading] = useState(true);
+  const [indexPending, setIndexPending] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+
+  function showToast(message: string) {
+    setToast(message);
+    setTimeout(() => setToast(null), 4000);
+  }
+
+  function isIndexError(err: unknown): boolean {
+    const code = typeof err === "object" && err && "code" in err ? String((err as { code?: string }).code) : "";
+    const message = err instanceof Error ? err.message : String(err || "");
+    return code === "failed-precondition" || /requires an index/i.test(message);
+  }
 
   // Modals
   const [isAddLocationOpen, setIsAddLocationOpen] = useState(false);
@@ -36,6 +49,7 @@ export default function AgencyKnowledgePage({ params }: PageProps) {
 
   async function fetchData() {
     setLoading(true);
+    setIndexPending(false);
     try {
       const locs = await getAgencyLocations(agencyId);
       const docs = await getKnowledgeDocuments(agencyId, "agency", agencyId);
@@ -43,6 +57,8 @@ export default function AgencyKnowledgePage({ params }: PageProps) {
       setDocuments(docs);
     } catch (err) {
       console.error(err);
+      if (isIndexError(err)) setIndexPending(true);
+      else showToast("Bilgi havuzu yüklenemedi.");
     }
     setLoading(false);
   }
@@ -53,36 +69,64 @@ export default function AgencyKnowledgePage({ params }: PageProps) {
 
   async function handleAddLocation() {
     if (!newLocation.city || !newLocation.slug) return;
-    await upsertAgencyLocation({ ...newLocation, agencyId, active: true, displayOrder: locations.length * 10 });
-    setIsAddLocationOpen(false);
-    fetchData();
+    try {
+      await upsertAgencyLocation({ ...newLocation, agencyId, active: true, displayOrder: locations.length * 10 });
+      setIsAddLocationOpen(false);
+      fetchData();
+    } catch (err) {
+      console.error(err);
+      showToast("Lokasyon kaydedilemedi.");
+    }
   }
 
   async function handleAddDoc() {
     if (!newDoc.title || !newDoc.content) return;
-    await upsertKnowledgeDocument({
-      ...newDoc,
-      tenantId: agencyId,
-      ownerType: "agency",
-      ownerId: agencyId,
-      status: "active",
-      sourceType: "manual"
-    } as any);
-    setIsAddDocOpen(false);
-    fetchData();
+    try {
+      await upsertKnowledgeDocument({
+        ...newDoc,
+        tenantId: agencyId,
+        ownerType: "agency",
+        ownerId: agencyId,
+        status: "active",
+        sourceType: "manual"
+      } as any);
+      setIsAddDocOpen(false);
+      fetchData();
+    } catch (err) {
+      console.error(err);
+      showToast("Doküman kaydedilemedi.");
+    }
   }
 
   async function handleDeleteDoc(id: string) {
-    if (confirm("Are you sure?")) {
+    if (!confirm("Are you sure?")) return;
+    try {
       await deleteKnowledgeDocument(id, agencyId);
       fetchData();
+    } catch (err) {
+      console.error(err);
+      showToast("Doküman silinemedi.");
     }
   }
 
   if (loading) return <div style={{ padding: 20 }}><Loader2 className="animate-spin" /></div>;
 
+  if (indexPending) {
+    return (
+      <div style={{ padding: 20 }}>
+        <p style={{ fontSize: 14, color: UI_COLORS.textPrimary, fontWeight: 600 }}>Index hazırlanıyor</p>
+        <p style={{ fontSize: 13, color: UI_COLORS.textMuted }}>Liste, Firestore indexi hazır olunca yüklenecek. Birkaç dakika sonra sayfayı yenileyin.</p>
+      </div>
+    );
+  }
+
   return (
     <div style={{ padding: 20, display: "flex", flexDirection: "column", gap: 20 }}>
+      {toast && (
+        <div style={{ padding: "10px 12px", borderRadius: 8, background: "rgba(239,68,68,0.08)", color: "#b91c1c", fontSize: 13 }}>
+          {toast}
+        </div>
+      )}
       {/* Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <div>

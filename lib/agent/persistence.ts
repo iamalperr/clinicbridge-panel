@@ -12,6 +12,11 @@ import {
   formatTechnicalFallbackReply,
   looksLikeTechnicalFallbackReply,
 } from "./technicalFallback";
+import { looksLikeNoVerifiedInfoReply } from "./noVerifiedInfoReply";
+import {
+  failureKindForReason,
+  type ConversationFailureKind,
+} from "@/lib/services/conversations/conversationFailureKind";
 
 function isFirestoreAlreadyExistsError(err: unknown): boolean {
   const code = (err as { code?: unknown } | null)?.code;
@@ -100,6 +105,7 @@ export async function logConversation(params: {
   knowledgeBaseId?: string;
   retrievedDocumentCount?: number;
   fallbackReason?: string;
+  technicalErrorCode?: string;
   appointmentState?: AppointmentState;
   /** Default SEQUENTIAL. VOICE_SINGLE_BATCH: same writes, two round trips, one atomic batch. */
   persistMode?: ConversationPersistMode;
@@ -175,6 +181,26 @@ export type ConversationPersistMode = "SEQUENTIAL" | "VOICE_SINGLE_BATCH";
 
 type LogConversationParams = Parameters<typeof logConversation>[0];
 
+function classifyTurnFailure(aiReply: string, fallbackReason?: string): ConversationFailureKind | null {
+  const byReason = failureKindForReason(fallbackReason);
+  if (byReason) return byReason;
+  if (looksLikeTechnicalFallbackReply(aiReply)) return "technical_failure";
+  // Other explicit reasons keep their historical "unanswered + needs training" outcome.
+  if (fallbackReason) return "knowledge_gap";
+  const lower = aiReply.toLowerCase();
+  if (
+    isKnowledgeGapReply(aiReply) ||
+    looksLikeNoVerifiedInfoReply(aiReply) ||
+    (lower.includes("üzgünüm") &&
+      (lower.includes("yardımcı olamıyorum") ||
+        lower.includes("anlayamadım") ||
+        lower.includes("bilgi havuzumda")))
+  ) {
+    return "knowledge_gap";
+  }
+  return null;
+}
+
 /** Conversation log doc fields for one visible turn (pure; `existing` is the doc before it). */
 function buildConversationLogData(
   params: LogConversationParams,
@@ -187,12 +213,7 @@ function buildConversationLogData(
     let trainingTopic = existing?.trainingTopic || "";
     
     const replyLower = params.aiReply.toLowerCase();
-    // Assistant admitted it has no verified answer → the clinic must add this info.
-    const knowledgeGap = isKnowledgeGapReply(params.aiReply);
-    if (knowledgeGap) {
-      needsTraining = true;
-      if (!trainingTopic) trainingTopic = params.userMessage.slice(0, 60);
-    }
+    const failureKind = classifyTurnFailure(params.aiReply, params.fallbackReason);
     const alreadyConverted =
       Boolean(params.isAppointmentCreated) ||
       Boolean(existing?.convertedToAppointment) ||
@@ -217,24 +238,19 @@ function buildConversationLogData(
       status = "liveSupport";
     } else if (params.appointmentState && params.appointmentState !== "IDLE") {
       status = "collecting";
-    } else if (
-      knowledgeGap ||
-      looksLikeTechnicalFallbackReply(params.aiReply) ||
-      Boolean(params.fallbackReason) ||
-      (replyLower.includes("üzgünüm") &&
-        (replyLower.includes("yardımcı olamıyorum") ||
-          replyLower.includes("anlayamadım") ||
-          replyLower.includes("yanıt üretemiyorum") ||
-          replyLower.includes("bilgi havuzumda")))
-    ) {
-      // Technical / knowledge failure — never count as "Başarılı Yanıtlandı".
+    } else if (failureKind) {
+      // Technical failure or knowledge gap — never count as "Başarılı Yanıtlandı".
       status = "unanswered";
-      needsTraining = true;
-      if (!trainingTopic) trainingTopic = params.userMessage.slice(0, 60);
     } else if (replyLower.includes("canlı destek") || replyLower.includes("temsilci") || replyLower.includes("klinik ekibi") || replyLower.includes("iletişime geç") || replyLower.includes("whatsapp")) {
       status = "liveSupport";
     } else {
       status = "answered";
+    }
+
+    // Only knowledge gaps are training topics; this also applies mid-flow, where status stays "collecting".
+    if (failureKind === "knowledge_gap") {
+      needsTraining = true;
+      if (!trainingTopic) trainingTopic = params.userMessage.slice(0, 60);
     }
 
     if (params.isLiveSupport || /\bwhatsapp\b/i.test(params.userMessage) || /\bwhatsapp\b/i.test(params.aiReply)) {
@@ -250,6 +266,9 @@ function buildConversationLogData(
       lastMessagePreview: params.userMessage.slice(0, 100),
       status,
       needsTraining,
+      failureKind,
+      technicalErrorCode:
+        failureKind === "technical_failure" ? params.technicalErrorCode || null : null,
     };
 
     if (params.appointmentState) {
@@ -328,6 +347,23 @@ function buildConversationLogData(
       logData.appointmentId = params.appointmentId;
       logData.appointmentState = "APPOINTMENT_SUBMITTED";
       logData.isAppointmentCreated = true;
+      // Durable snapshot for same-patient reschedule carry-over (treatment/doctor/contact).
+      if (params.apptData) {
+        logData.lastSubmittedAppointment = stripUndefinedDeep({
+          patientName: params.apptData.patientName || "",
+          patientPhone: params.apptData.patientPhone || "",
+          patientEmail: params.apptData.patientEmail || "",
+          emailDisposition: params.apptData.emailDisposition || undefined,
+          requestedService: params.apptData.requestedService || "",
+          requestedDoctor: params.apptData.requestedDoctor || undefined,
+          notes: params.apptData.notes || "",
+          requestedDate: params.apptData.requestedDate || "",
+          requestedTime: params.apptData.requestedTime || "",
+        });
+        if (params.apptData.requestedService) {
+          logData.requestedService = params.apptData.requestedService;
+        }
+      }
     }
 
     logData.activeIntent = activeIntent;
@@ -400,6 +436,8 @@ export async function respondWithVisibleReply(
     knowledgeBaseId?: string;
     retrievedDocumentCount?: number;
     fallbackReason?: string;
+    /** Content-free cause of a technical failure, e.g. OPENAI_QUOTA_EXCEEDED. */
+    technicalErrorCode?: string;
     appointmentState?: AppointmentState;
     /** When false, skip persistence (empty duplicate / no visible reply). Default true when reply non-empty. */
     skipPersist?: boolean;
@@ -460,6 +498,7 @@ export async function respondWithVisibleReply(
       knowledgeBaseId: persistOpts.knowledgeBaseId,
       retrievedDocumentCount: persistOpts.retrievedDocumentCount,
       fallbackReason: persistOpts.fallbackReason,
+      technicalErrorCode: persistOpts.technicalErrorCode,
       appointmentState: persistOpts.appointmentState,
       ...(persistOpts.persistMode ? { persistMode: persistOpts.persistMode } : {}),
     });

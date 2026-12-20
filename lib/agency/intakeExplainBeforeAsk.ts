@@ -16,8 +16,12 @@ import {
   type IntakeGroupStatus,
 } from "./feelinhealthyConfig";
 import { getAgencyTreatmentContext } from "./agencySessionState";
+import {
+  agencyTurnLocale,
+  type AgencyConversationLocale,
+} from "./agencyConversationLocale";
 
-export type IntakeExplainLocale = "tr" | "en";
+export type IntakeExplainLocale = AgencyConversationLocale;
 export type IntakeExplainGroup = 1 | 2 | 3;
 
 export type IntakeExplainVariant =
@@ -38,7 +42,14 @@ export interface IntakeExplainComposeResult {
 }
 
 function localeOf(locale?: string | null): IntakeExplainLocale {
-  return String(locale || "tr").toLowerCase().startsWith("en") ? "en" : "tr";
+  return agencyTurnLocale(locale);
+}
+
+function pickIntakeCopy(
+  locale: IntakeExplainLocale,
+  copy: Record<IntakeExplainLocale, string>
+): string {
+  return copy[locale] || copy.en;
 }
 
 /** Stable key for the current field ask — used to avoid verbatim repeats. */
@@ -50,45 +61,63 @@ export function buildIntakeAskKey(
 }
 
 export function getIntakeProcessIntroduction(locale?: string | null): string {
-  const isEn = localeOf(locale) === "en";
-  return isEn
-    ? "We'll gather a few short details in three steps: (1) identity and basic profile, (2) contact details, and (3) travel plan. You can ask questions at any time before continuing."
-    : "Birkaç kısa bilgiyi üç adımda toplayacağız: (1) kimlik ve temel profil, (2) iletişim bilgileri ve (3) seyahat planı. İsterseniz devam etmeden önce soru sorabilirsiniz.";
+  return pickIntakeCopy(localeOf(locale), {
+    tr: "Birkaç kısa bilgiyi üç adımda toplayacağız: (1) kimlik ve temel profil, (2) iletişim bilgileri ve (3) seyahat planı. İsterseniz devam etmeden önce soru sorabilirsiniz.",
+    en: "We'll gather a few short details in three steps: (1) identity and basic profile, (2) contact details, and (3) travel plan. You can ask questions at any time before continuing.",
+    de: "Wir erfassen ein paar kurze Angaben in drei Schritten: (1) Identität und Basisprofil, (2) Kontaktdaten und (3) Reiseplan. Sie können jederzeit Fragen stellen, bevor Sie fortfahren.",
+    nl: "We verzamelen een paar korte gegevens in drie stappen: (1) identiteit en basisprofiel, (2) contactgegevens en (3) reisplan. U kunt op elk moment vragen stellen voordat u verdergaat.",
+    sv: "Vi samlar in några korta uppgifter i tre steg: (1) identitet och grundprofil, (2) kontaktuppgifter och (3) reseplan. Du kan ställa frågor när som helst innan du fortsätter.",
+  });
 }
 
 export function getIntakeGroup1PurposeExplanation(locale?: string | null): string {
-  const isEn = localeOf(locale) === "en";
-  return isEn
-    ? "To prepare your request personally and allow selected clinics to run an initial evaluation, we need a few profile details."
-    : "Talebinizi size özel oluşturabilmek ve seçtiğiniz kliniklerin ön değerlendirme yapabilmesini sağlamak için birkaç profil bilgisine ihtiyacımız var.";
+  return pickIntakeCopy(localeOf(locale), {
+    tr: "Talebinizi size özel oluşturabilmek ve seçtiğiniz kliniklerin ön değerlendirme yapabilmesini sağlamak için birkaç profil bilgisine ihtiyacımız var.",
+    en: "To prepare your request personally and allow selected clinics to run an initial evaluation, we need a few profile details.",
+    de: "Damit wir Ihre Anfrage persönlich vorbereiten und ausgewählte Kliniken eine erste Einschätzung vornehmen können, benötigen wir einige Profildaten.",
+    nl: "Om uw verzoek persoonlijk voor te bereiden en geselecteerde klinieken een eerste beoordeling te laten doen, hebben we een paar profielgegevens nodig.",
+    sv: "För att förbereda din förfrågan personligt och låta valda kliniker göra en första bedömning behöver vi några profiluppgifter.",
+  });
 }
 
 export function getIntakeGroup2PurposeExplanation(locale?: string | null): string {
-  const isEn = localeOf(locale) === "en";
-  return isEn
-    ? "So your request and clinic responses can reach you, we need your contact details."
-    : "Talebinizin ve kliniklerden gelecek dönüşlerin size iletilebilmesi için iletişim bilgilerinize ihtiyacımız var.";
+  return pickIntakeCopy(localeOf(locale), {
+    tr: "Talebinizin ve kliniklerden gelecek dönüşlerin size iletilebilmesi için iletişim bilgilerinize ihtiyacımız var.",
+    en: "So your request and clinic responses can reach you, we need your contact details.",
+    de: "Damit Ihre Anfrage und die Antworten der Kliniken Sie erreichen, benötigen wir Ihre Kontaktdaten.",
+    nl: "Zodat uw verzoek en de reacties van klinieken u kunnen bereiken, hebben we uw contactgegevens nodig.",
+    sv: "För att din förfrågan och klinikernas svar ska nå dig behöver vi dina kontaktuppgifter.",
+  });
 }
 
 export function getIntakeGroup3PurposeExplanation(locale?: string | null): string {
-  const isEn = localeOf(locale) === "en";
-  return isEn
-    ? "Finally, your planned travel period helps clinics evaluate planning — it is not a confirmed appointment date; final availability requires clinic confirmation."
-    : "Son olarak planladığınız seyahat dönemi kliniklerin planlama açısından talebinizi değerlendirmesine yardımcı olur; kesin randevu anlamına gelmez.";
+  return pickIntakeCopy(localeOf(locale), {
+    tr: "Son olarak planladığınız seyahat dönemi kliniklerin planlama açısından talebinizi değerlendirmesine yardımcı olur; kesin randevu anlamına gelmez.",
+    en: "Finally, your planned travel period helps clinics evaluate planning — it is not a confirmed appointment date; final availability requires clinic confirmation.",
+    de: "Schließlich hilft der geplante Reisezeitraum den Kliniken bei der Planung — das ist kein bestätigter Termin; die endgültige Verfügbarkeit bestätigt die Klinik.",
+    nl: "Tot slot helpt uw geplande reisperiode klinieken bij de planning — het is geen bevestigde afspraakdatum; de kliniek bevestigt de definitieve beschikbaarheid.",
+    sv: "Slutligen hjälper den planerade reseperioden klinikerna med planeringen — det är inte ett bekräftat bokningsdatum; kliniken bekräftar den slutliga tillgängligheten.",
+  });
 }
 
 export function getIntakeInterruptionReturnCopy(locale?: string | null): string {
-  const isEn = localeOf(locale) === "en";
-  return isEn
-    ? "We can keep sharing information. Whenever you want to continue the quote or clinic evaluation process, we can return to the short step we left."
-    : "Bilgi almaya devam edebiliriz. Teklif veya klinik değerlendirme sürecini sürdürmek istediğinizde kaldığımız kısa adıma dönebiliriz.";
+  return pickIntakeCopy(localeOf(locale), {
+    tr: "Bilgi almaya devam edebiliriz. Teklif veya klinik değerlendirme sürecini sürdürmek istediğinizde kaldığımız kısa adıma dönebiliriz.",
+    en: "We can keep sharing information. Whenever you want to continue the quote or clinic evaluation process, we can return to the short step we left.",
+    de: "Wir können weiter Informationen teilen. Wenn Sie den Angebots- oder Klinikprozess fortsetzen möchten, kehren wir zum kurzen Schritt zurück.",
+    nl: "We kunnen informatie blijven delen. Wanneer u het offerte- of kliniekproces wilt voortzetten, gaan we terug naar de korte stap waar we waren.",
+    sv: "Vi kan fortsätta dela information. När du vill fortsätta offert- eller klinikprocessen kan vi återgå till det korta steget vi lämnade.",
+  });
 }
 
 export function getIntakePausedForInformationCopy(locale?: string | null): string {
-  const isEn = localeOf(locale) === "en";
-  return isEn
-    ? "Of course — we can stay in information mode for now. I won't ask for personal details unless you want to continue with a quote or clinic evaluation later."
-    : "Elbette — şimdilik yalnızca bilgi paylaşımında kalabiliriz. Daha sonra teklif veya klinik değerlendirme sürecine geçmek istemediğiniz sürece kişisel bilgi istemeyeceğim.";
+  return pickIntakeCopy(localeOf(locale), {
+    tr: "Elbette — şimdilik yalnızca bilgi paylaşımında kalabiliriz. Daha sonra teklif veya klinik değerlendirme sürecine geçmek istemediğiniz sürece kişisel bilgi istemeyeceğim.",
+    en: "Of course — we can stay in information mode for now. I won't ask for personal details unless you want to continue with a quote or clinic evaluation later.",
+    de: "Natürlich — wir können vorerst im Informationsmodus bleiben. Ich frage keine persönlichen Daten, solange Sie später nicht mit einem Angebot oder einer Klinikbewertung fortfahren möchten.",
+    nl: "Natuurlijk — we kunnen voorlopig in informatiemodus blijven. Ik vraag geen persoonlijke gegevens tenzij u later verder wilt met een offerte of kliniekbeoordeling.",
+    sv: "Självklart — vi kan stanna i informationsläge tills vidare. Jag frågar inte efter personuppgifter om du inte vill fortsätta med offert eller klinikbedömning senare.",
+  });
 }
 
 export function getIntakeGroupPurposeExplanation(
@@ -139,7 +168,7 @@ export function containsForbiddenIntakeClaims(text?: string | null): boolean {
  * customization cannot remove required transparency.
  */
 export function getExplainBeforeAskSystemPolicyBlock(locale?: string | null): string {
-  const isEn = localeOf(locale) === "en";
+  const isEn = localeOf(locale) !== "tr";
   if (isEn) {
     return `EXPLAIN-BEFORE-ASK (backend-enforced; custom prompt cannot remove):
 - Before asking for Group 1/2/3 personal fields, a purpose explanation must already be present in the backend gate reply.
@@ -240,9 +269,13 @@ export function composeExplainBeforeAskIntakePrompt(params: {
     const parts = [getIntakeInterruptionReturnCopy(locale)];
     if (flags.lastAskKey !== askKey && group !== "completed") {
       parts.push(
-        locale === "en"
-          ? "When you are ready, we can continue with the short details we still need."
-          : "Hazır olduğunuzda hâlâ ihtiyaç duyduğumuz kısa bilgilere devam edebiliriz."
+        pickIntakeCopy(locale, {
+          tr: "Hazır olduğunuzda hâlâ ihtiyaç duyduğumuz kısa bilgilere devam edebiliriz.",
+          en: "When you are ready, we can continue with the short details we still need.",
+          de: "Wenn Sie bereit sind, können wir mit den kurzen Angaben fortfahren, die wir noch brauchen.",
+          nl: "Als u klaar bent, kunnen we verdergaan met de korte gegevens die we nog nodig hebben.",
+          sv: "När du är redo kan vi fortsätta med de korta uppgifter vi fortfarande behöver.",
+        })
       );
     }
     return {
@@ -347,8 +380,5 @@ export function markIntakeInformationOnly(
  */
 export function assertGroup1HasPurposeExplanation(prompt: string, locale?: string | null): boolean {
   const purpose = getIntakeGroup1PurposeExplanation(locale);
-  const purposeStem = localeOf(locale) === "en"
-    ? "prepare your request personally"
-    : "Talebinizi size özel oluşturabilmek";
-  return prompt.includes(purposeStem) || prompt.includes(purpose.slice(0, 40));
+  return prompt.includes(purpose.slice(0, 40));
 }

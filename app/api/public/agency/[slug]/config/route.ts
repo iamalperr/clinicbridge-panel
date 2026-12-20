@@ -59,7 +59,7 @@ export async function GET(
       matching: matching ? {
         routingMode: matching.routingMode || "assisted",
         maxClinicsToShow: matching.maxClinicsToShow ?? 5,
-        showPriceRange: matching.showPriceRange ?? true,
+        showPriceRange: widget?.priceRangeEnabled === false ? false : (matching.showPriceRange ?? true),
         showProfileLinks: matching.showProfileLinks ?? true,
         requireConsentBeforeQuote: matching.requireConsentBeforeQuote ?? true,
         treatmentClinicRules: matching.treatmentClinicRules || [],
@@ -73,6 +73,7 @@ export async function GET(
         widgetMode: widget.widgetMode || "matching_assistant",
         ctaOptions: widget.ctaOptions || [],
         openingMessage: widget.openingMessage || null,
+        priceRangeEnabled: widget.priceRangeEnabled !== false,
       } : null,
       aiConfig: aiConfig ? {
         assistantName: aiConfig.assistantName || null,

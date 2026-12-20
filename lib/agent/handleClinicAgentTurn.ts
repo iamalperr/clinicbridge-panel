@@ -67,6 +67,8 @@ import { extractAppointmentFromHistory, parseTimeText } from "./appointmentParse
 import { saveAppointmentState, respondWithVisibleReply } from "./persistence";
 import {
   classifyTechnicalFallbackError,
+  describeTechnicalError,
+  technicalErrorCodeFor,
   fallbackReasonForErrorCategory,
   formatPostAppointmentAnythingElse,
   formatPriorAppointmentRescheduleNotice,
@@ -74,6 +76,23 @@ import {
   logTechnicalFallbackEvent,
   resolveClinicPhoneForFallback,
 } from "./technicalFallback";
+import { formatNoVerifiedInfoReply, looksLikeNoVerifiedInfoReply } from "./noVerifiedInfoReply";
+import {
+  buildPricePolicyPromptBlock,
+  containsPriceAmount,
+  detectPriceIntent,
+  findUnverifiedPriceAmounts,
+  statesFreePrice,
+} from "./pricingPolicy";
+import {
+  applySamePatientRescheduleCarryover,
+  buildLastSubmittedAppointmentSnapshot,
+  detectSameTreatmentReference,
+  formatRescheduleConfirmationMessage,
+  formatSameTreatmentMissingClarification,
+  resolveLastSubmittedAppointment,
+  shouldApplyExtractedTreatmentOnReschedule,
+} from "./samePatientReschedule";
 import { fetchClinicDoctorMatchInputs, getClientDb } from "./clinicRuntime";
 import { detectExplicitBookingIntent } from "@/lib/conversation/appointmentIntentGate";
 import { tryHandleContactHandoffTurn } from "@/lib/contact-request/handleContactHandoffTurn";
@@ -683,6 +702,18 @@ export async function handleClinicAgentTurn(
                  startsAtUtc: (loadedDraft as any).startsAtUtc,
                  requestKind,
                  replacesAppointmentId,
+                 previousRequestedDate:
+                   requestKind === "change"
+                     ? loadedConversationLogData?.previousRequestedDate ||
+                       loadedConversationLogData?.lastSubmittedAppointment?.requestedDate ||
+                       undefined
+                     : undefined,
+                 previousRequestedTime:
+                   requestKind === "change"
+                     ? loadedConversationLogData?.previousRequestedTime ||
+                       loadedConversationLogData?.lastSubmittedAppointment?.requestedTime ||
+                       undefined
+                     : undefined,
              });
 
              // 3. Require a real appointmentId
@@ -694,6 +725,9 @@ export async function handleClinicAgentTurn(
                    conversationLocale,
                    appointmentRequestKind: null,
                    replacesAppointmentId: null,
+                   previousRequestedDate: null,
+                   previousRequestedTime: null,
+                   lastSubmittedAppointment: buildLastSubmittedAppointmentSnapshot(loadedDraft),
                  });
 
                  const successReply = conversationLocale.startsWith("en")
@@ -1526,6 +1560,71 @@ export async function handleClinicAgentTurn(
       );
     }
 
+    // Mid-change / collecting-treatment: "aynı tedavi" must resolve from the prior request
+    // before mid-flow Q&A or the LLM can steal the turn.
+    if (
+      detectSameTreatmentReference(message) &&
+      (appointmentState === "COLLECTING_TREATMENT" ||
+        loadedConversationLogData?.appointmentRequestKind === "change")
+    ) {
+      const priorForSame = resolveLastSubmittedAppointment(loadedConversationLogData);
+      if (priorForSame?.requestedService) {
+        appointmentDraft.requestedService = priorForSame.requestedService;
+      } else if (!appointmentDraft.requestedService) {
+        await saveAppointmentState(adminDb, actualClinicId, convId, appointmentVersion, "COLLECTING_TREATMENT", appointmentDraft, {
+          processedMessageIds: [...processedMessageIds, messageId],
+          conversationLocale,
+          sameTreatmentClarifyAsked: true,
+        });
+        return respondWithVisibleReply({
+          responseType: "CHAT_REPLY",
+          reply: formatSameTreatmentMissingClarification(conversationLocale),
+          pendingAppointmentData: appointmentDraft,
+        }, basePersist({ appointmentState: "COLLECTING_TREATMENT" }));
+      }
+      const missingAfterSame = ConversationStateEngine.getMissingSlots(appointmentDraftSlots(appointmentDraft));
+      if (missingAfterSame.length === 0) {
+        const confirmLocaleTz = resolveClinicTimeZone(clinicData);
+        const confirmTz = confirmLocaleTz.confident ? confirmLocaleTz.timeZone : "Europe/Istanbul";
+        await saveAppointmentState(adminDb, actualClinicId, convId, appointmentVersion, "AWAITING_CONFIRMATION", appointmentDraft, {
+          processedMessageIds: [...processedMessageIds, messageId],
+          conversationLocale,
+        });
+        const confirmReply =
+          loadedConversationLogData?.appointmentRequestKind === "change"
+            ? formatRescheduleConfirmationMessage({
+                locale: conversationLocale,
+                appointmentData: appointmentDraft,
+                timeZone: confirmTz,
+              })
+            : buildAppointmentReviewMessage({
+                locale: conversationLocale,
+                appointmentData: appointmentDraft,
+                clinicName,
+              });
+        return respondWithVisibleReply({
+          responseType: "CHAT_REPLY",
+          reply: confirmReply,
+          pendingAppointmentData: appointmentDraft,
+        }, basePersist({ appointmentState: "AWAITING_CONFIRMATION", apptData: appointmentDraft as AppointmentData }));
+      }
+      const nextAfterSame = collectingStateForSlot(missingAfterSame[0]);
+      await saveAppointmentState(adminDb, actualClinicId, convId, appointmentVersion, nextAfterSame, appointmentDraft, {
+        processedMessageIds: [...processedMessageIds, messageId],
+        conversationLocale,
+      });
+      const nextPrompt = ConversationStateEngine.generateNextSlotPrompt(
+        appointmentDraftSlots(appointmentDraft),
+        missingAfterSame,
+        conversationLocale
+      );
+      return respondWithVisibleReply({
+        responseType: "CHAT_REPLY",
+        reply: nextPrompt,
+        pendingAppointmentData: appointmentDraft,
+      }, basePersist({ appointmentState: nextAfterSame }));
+    }
+
     let isMidFlowInterruption = false;
     let interruptionStatementCaptured = false;
     let interruptionSchedulingNotice: string | null = null;
@@ -1648,10 +1747,11 @@ export async function handleClinicAgentTurn(
       }
     } else if (appointmentGate.allowed) {
       let priorAppointmentNotice: string | null = null;
+      let samePatientRescheduleActive = loadedConversationLogData?.appointmentRequestKind === "change";
       if (appointmentGate.mode === "start") {
         appointmentDraft = createFreshAppointmentDraft(appointmentDraft);
         // After a completed request, when this turn already states a new date/time
-        // (same-patient reschedule), reuse known contact details so we do not re-ask.
+        // (same-patient reschedule), reuse known slots so we do not re-ask.
         // A bare "another appointment" start stays a fresh draft (may be another person).
         const samePatientReschedule =
           (postSubmitOnRecord || submittedAppointmentOnRecord) &&
@@ -1660,18 +1760,10 @@ export async function handleClinicAgentTurn(
               conversationIntent.entities?.preferredTime ||
               conversationIntent.entities?.preferredTimeText
           );
+        samePatientRescheduleActive = samePatientReschedule;
+        const priorSubmitted = resolveLastSubmittedAppointment(loadedConversationLogData);
         if (samePatientReschedule) {
-          const log = loadedConversationLogData || {};
-          if (!appointmentDraft.patientName && (log.patientName || log.appointmentDraft?.patientName)) {
-            appointmentDraft.patientName = log.patientName || log.appointmentDraft?.patientName;
-          }
-          if (!appointmentDraft.patientPhone && (log.patientPhone || log.appointmentDraft?.patientPhone)) {
-            appointmentDraft.patientPhone = log.patientPhone || log.appointmentDraft?.patientPhone;
-          }
-          if (!appointmentDraft.patientEmail && (log.patientEmail || log.appointmentDraft?.patientEmail)) {
-            appointmentDraft.patientEmail = log.patientEmail || log.appointmentDraft?.patientEmail;
-            appointmentDraft.emailDisposition = "PROVIDED";
-          }
+          applySamePatientRescheduleCarryover(appointmentDraft, priorSubmitted);
           priorAppointmentNotice = formatPriorAppointmentRescheduleNotice(conversationLocale);
         }
         const persisted = loadedConversationLogData;
@@ -1691,6 +1783,16 @@ export async function handleClinicAgentTurn(
               replacesAppointmentId: samePatientReschedule
                 ? loadedAppointmentId || persisted?.appointmentId || null
                 : null,
+              previousRequestedDate: samePatientReschedule
+                ? priorSubmitted?.requestedDate || null
+                : null,
+              previousRequestedTime: samePatientReschedule
+                ? priorSubmitted?.requestedTime || null
+                : null,
+              // Keep the snapshot available for "aynı tedavi" while the change is in progress.
+              ...(samePatientReschedule && priorSubmitted
+                ? { lastSubmittedAppointment: priorSubmitted }
+                : {}),
             },
             { replaceDraft: true }
           );
@@ -1714,10 +1816,43 @@ export async function handleClinicAgentTurn(
       const draftBeforeTurn: Partial<AppointmentData> = { ...appointmentDraft };
       // Non-scheduling entities (contact, treatment, name)
       if (conversationIntent.entities) {
-        mergeSafeSlotEntities(appointmentDraft, conversationIntent.entities, conversationLocale);
+        const entitiesForMerge = { ...conversationIntent.entities } as typeof conversationIntent.entities & {
+          additionalTreatments?: string[];
+        };
+        // Booking idioms ("muayene için…") must not wipe a carried-over specific treatment.
+        if (
+          samePatientRescheduleActive &&
+          !shouldApplyExtractedTreatmentOnReschedule({
+            previousService: appointmentDraft.requestedService,
+            extractedTreatment: entitiesForMerge.treatment,
+          })
+        ) {
+          delete entitiesForMerge.treatment;
+          delete entitiesForMerge.additionalTreatments;
+        }
+        mergeSafeSlotEntities(appointmentDraft, entitiesForMerge, conversationLocale);
         console.log(`[INTENT_ROUTER] Appointment slots updated:`, JSON.stringify({
-          entityKeys: Object.keys(conversationIntent.entities || {}),
+          entityKeys: Object.keys(entitiesForMerge || {}),
         }));
+      }
+
+      // "aynı tedavi" / "same treatment" → prior request's treatment (or one clear clarification).
+      if (detectSameTreatmentReference(message)) {
+        const priorForSame = resolveLastSubmittedAppointment(loadedConversationLogData);
+        if (priorForSame?.requestedService) {
+          appointmentDraft.requestedService = priorForSame.requestedService;
+        } else if (!appointmentDraft.requestedService) {
+          await saveAppointmentState(adminDb, actualClinicId, convId, appointmentVersion, "COLLECTING_TREATMENT", appointmentDraft, {
+            processedMessageIds: [...processedMessageIds, messageId],
+            conversationLocale,
+            sameTreatmentClarifyAsked: true,
+          });
+          return respondWithVisibleReply({
+            responseType: "CHAT_REPLY",
+            reply: withPriorNotice(formatSameTreatmentMissingClarification(conversationLocale)),
+            pendingAppointmentData: appointmentDraft,
+          }, basePersist({ appointmentState: "COLLECTING_TREATMENT" }));
+        }
       }
 
       const slotTurnTelemetry = (attempt = 0, handoffOffered = false) => {
@@ -1984,11 +2119,17 @@ export async function handleClinicAgentTurn(
           ...(slotRecoveryOfferPending ? { pendingAction: null } : {}),
         });
         slotTurnTelemetry();
-        const reviewMsg = buildAppointmentReviewMessage({
-          locale: conversationLocale,
-          appointmentData: appointmentDraft,
-          clinicName
-        });
+        const reviewMsg = samePatientRescheduleActive
+          ? formatRescheduleConfirmationMessage({
+              locale: conversationLocale,
+              appointmentData: appointmentDraft,
+              timeZone: schedulingTimeZone,
+            })
+          : buildAppointmentReviewMessage({
+              locale: conversationLocale,
+              appointmentData: appointmentDraft,
+              clinicName
+            });
         return respondWithVisibleReply({
           responseType: "CHAT_REPLY",
           reply: withPriorNotice(reviewMsg),
@@ -2065,15 +2206,12 @@ export async function handleClinicAgentTurn(
     // YENİ: Konum RAG araması iyileştirmesi
     const isLocationIntent = /\b(nerede|adres|nerdesiniz|semt|ilçe|ulaşım|konum|lokasyon|address|where|get there|befindet|adresse)\b/.test(msgLower);
 
-    // YENİ: Fiyat/Ücret niyet tespiti (Priority: examination > xray > general treatment)
-    const isExaminationFeeIntent = /\b(muayene|kontrol|ilk değerlendirme|ilk randevu).*(ücret|fiyat|parası|bedeli|ne kadar|ücretsiz|free|cost|ne tutar|ne kadara mal olur)\b/i.test(msgLower) || /\b(ücret|fiyat|parası|bedeli|ne kadar|ücretsiz|cost|ne tutar).*(muayene|kontrol|ilk değerlendirme|ilk randevu)\b/i.test(msgLower);
-    const isXrayFeeIntent = /\b(röntgen|x-ray|film|tomografi).*(ücret|fiyat|parası|bedeli|ne kadar|ücretsiz|free|cost|ne tutar|ne kadara mal olur)\b/i.test(msgLower) || /\b(ücret|fiyat|parası|bedeli|ne kadar|ücretsiz|cost|ne tutar).*(röntgen|x-ray|film|tomografi)\b/i.test(msgLower);
-    const isTreatmentPriceIntent = /\b(ücret|fiyat|ne kadar|fiyatı|parası|maliyeti|cost|price|ne tutar|ne kadara mal olur)\b/i.test(msgLower) && !isExaminationFeeIntent && !isXrayFeeIntent;
-    
-    let activePriceIntent = "";
-    if (isExaminationFeeIntent) activePriceIntent = "examination_fee";
-    else if (isXrayFeeIntent) activePriceIntent = "xray_fee";
-    else if (isTreatmentPriceIntent) activePriceIntent = "treatment_price";
+    // Fiyat/Ücret niyet tespiti (Priority: examination > xray > general treatment)
+    const activePriceIntent = detectPriceIntent(msgLower);
+    const isPriceTurn =
+      Boolean(activePriceIntent) ||
+      conversationIntent.intent === "pricing_request" ||
+      conversationIntent.intent === "quote_request";
     
     debugLog.push(`intent_price=${activePriceIntent || "none"}`);
 
@@ -2582,11 +2720,13 @@ Hastaya bu linki paylaş ve şu güvenlik notunu ekle:
       console.error("[chat] RAG hybridSearch failed:", JSON.stringify(safeErrorMeta(ragErr)));
       const category = classifyTechnicalFallbackError(ragErr, "rag");
       const fallbackReason = fallbackReasonForErrorCategory(category, "rag");
+      const errorDetails = describeTechnicalError(ragErr, "rag_retrieval");
       logTechnicalFallbackEvent({
         category,
         fallbackReason,
         clinicId: actualClinicId || clinicId,
         conversationId: convId,
+        error: errorDetails,
       });
       return respondWithVisibleReply(
         {
@@ -2601,6 +2741,7 @@ Hastaya bu linki paylaş ve şu güvenlik notunu ekle:
         basePersist({
           appointmentState,
           fallbackReason,
+          technicalErrorCode: technicalErrorCodeFor(errorDetails),
         })
       );
     }
@@ -2781,7 +2922,7 @@ Kullanıcı randevu almak istediğinde (örn: "Randevu almak istiyorum", "Yarın
 
     // clinic_policy_lookup
     if (skillOn("clinic_policy_lookup")) {
-      skillBlocks.push("\nKLİNİK POLİTİKASI: Çalışma saatleri, iptal politikası, fiyatlandırma ve randevu kuralları hakkındaki sorularda önce bilgi havuzuna bak. Bulamazsan kliniği doğrudan aramalarını öner.");
+      skillBlocks.push("\nKLİNİK POLİTİKASI: Çalışma saatleri, iptal politikası ve randevu kuralları hakkındaki sorularda önce bilgi havuzuna bak. Bulamazsan kliniği doğrudan aramalarını öner. Fiyat sorularında FİYAT POLİTİKASI geçerlidir.");
     }
 
     // emergency_guidance — always active regardless of toggle
@@ -2802,11 +2943,8 @@ Kullanıcı randevu almak istediğinde (örn: "Randevu almak istiyorum", "Yarın
       skillBlocks.push(`\nGENEL HİZMET TALEBİ: Kullanıcı kliniğin sunduğu genel hizmetleri / tedavileri soruyor. Yanıtını KLİNİK BİLGİ HAVUZU'ndaki tedavileri doğal ve hasta dostu bir şekilde özetleyerek oluştur. Belgelerin başlıklarını robotik bir liste gibi alt alta sıralama; benzer tedavileri mantıklı kategorilerde birleştirerek akıcı bir paragraf veya düzenli bir özet halinde sun.`);
     }
 
-    if (activePriceIntent) {
-      skillBlocks.push(`\nÖNEMLİ FİYATLANDIRMA KURALLARI:
-1. "Ücretsiz" (free), geçerli ve doğrulanmış bir fiyat türüdür. Bilgi Havuzunda (Örn: "İlk muayene ücretsizdir") geçiyorsa "doğrulanmış bilgi mevcut değil" DEME, "fiyatlar muayene sonrası belli olur" DEME.
-2. Soru muayene veya röntgen ücreti ise ve cevap "ücretsiz" ise, DOĞRUDAN net cevap ver: "İlk muayene kliniğimizde ücretsizdir." (veya bağlama uygun şekilde).
-3. Soruya doğrudan cevap vermeden önce asla randevu akışını veya iletişim bilgisini öne çıkarma. Önce sorulan fiyat bilgisini / ücretsizlik bilgisini ver, sonra dilerse randevu alabileceğini belirt.`);
+    if (isPriceTurn) {
+      skillBlocks.push(buildPricePolicyPromptBlock());
     }
 
     if (doctorContext) {
@@ -2929,11 +3067,13 @@ GLOBAL RESPONSE STRATEGY (HYBRID KNOWLEDGE):
       console.error("[chat] LLM request failed:", JSON.stringify(safeErrorMeta(llmErr)));
       const category = classifyTechnicalFallbackError(llmErr, "llm");
       const fallbackReason = fallbackReasonForErrorCategory(category, "llm");
+      const errorDetails = describeTechnicalError(llmErr, "llm_call");
       logTechnicalFallbackEvent({
         category,
         fallbackReason,
         clinicId: actualClinicId || clinicId,
         conversationId: convId,
+        error: errorDetails,
       });
       return respondWithVisibleReply(
         {
@@ -2948,6 +3088,7 @@ GLOBAL RESPONSE STRATEGY (HYBRID KNOWLEDGE):
         basePersist({
           appointmentState,
           fallbackReason,
+          technicalErrorCode: technicalErrorCodeFor(errorDetails),
         })
       );
     }
@@ -2956,11 +3097,27 @@ GLOBAL RESPONSE STRATEGY (HYBRID KNOWLEDGE):
       durationMs: (completion as any).durationMs ?? null,
     });
 
-    let reply = completion.content?.trim()
-      || formatTechnicalFallbackReply({
+    const clinicPhoneForReply = resolveClinicPhoneForFallback(clinicData);
+    // Set when the visible reply is a "no verified information" answer (knowledge gap).
+    let noVerifiedInfoReason: "groundedness_failure" | "price_not_verified" | "" = "";
+    let reply = completion.content?.trim() || "";
+    const emptyModelReply = !reply;
+    if (emptyModelReply) {
+      // No exception was thrown, so this is not presented as a technical issue.
+      console.warn(JSON.stringify({
+        checkpoint: "EMPTY_MODEL_REPLY",
+        traceId: activeTraceId,
+        conversationId: convId,
+        clinicId: actualClinicId,
+        model: chatModel,
+      }));
+      reply = formatNoVerifiedInfoReply({
         locale: conversationLocale,
-        clinicPhone: resolveClinicPhoneForFallback(clinicData),
+        topic: isPriceTurn ? "price" : "general",
+        clinicPhone: clinicPhoneForReply,
+        offerHandoff: !isMidFlowInterruption,
       });
+    }
 
     // Strip markdown formatting characters (**, *, #) as requested
     reply = reply.replace(/\*\*|\*|#/g, '');
@@ -3100,7 +3257,7 @@ GLOBAL RESPONSE STRATEGY (HYBRID KNOWLEDGE):
       conversationIntent.intent === "treatment_information" ||
       conversationIntent.intent === "quote_request";
 
-    if (knowledgeContext.length > 0 && !reply.includes("doğrulamıyorum") && !reply.includes("erişemediğim") && !isDoctorIntent && !isStateActive && !isServiceIntent && !isPricingOrInfoIntent) {
+    if (!emptyModelReply && knowledgeContext.length > 0 && !reply.includes("doğrulamıyorum") && !reply.includes("erişemediğim") && !isDoctorIntent && !isStateActive && !isServiceIntent && !isPricingOrInfoIntent) {
       const { validateGroundedness } = await import("@/lib/services/retrievalService");
       
       const fullContextForValidation = doctorContext ? `${knowledgeContext}\n\n${doctorContext}` : knowledgeContext;
@@ -3113,13 +3270,42 @@ GLOBAL RESPONSE STRATEGY (HYBRID KNOWLEDGE):
            reasonLength: validation.reason.length,
            replyLength: reply.length,
          }));
-         if (activeLang === "tr") {
-            reply = "Bu konuda doğrulanmış bir bilgim bulunmuyor. Yanlış yönlendirmemek için klinik ekibimizden teyit edilmesi gerekir. Dilerseniz sorunuzu klinik ekibimize iletebilirim.";
-         } else if (activeLang === "de") {
-            reply = "Dazu liegt mir keine bestätigte Information vor. Das Klinikteam muss dies prüfen, damit ich Sie nicht falsch informiere. Soll ich Ihre Frage an unser Klinikteam weiterleiten?";
-         } else {
-            reply = "I do not have verified information on this. Our clinic team needs to confirm it so I do not mislead you. Would you like me to forward your question to the clinic team?";
-         }
+         reply = formatNoVerifiedInfoReply({
+           locale: activeLang,
+           topic: "general",
+           clinicPhone: clinicPhoneForReply,
+         });
+         noVerifiedInfoReason = "groundedness_failure";
+      }
+    }
+
+    // Never invent prices: any amount the model quotes must exist in a verified source.
+    if (isPriceTurn && !emptyModelReply) {
+      const verifiedPriceSources = [
+        systemPrompt,
+        knowledgeTurnMessage,
+        ...history
+          .filter((h: any) => h?.role === "user")
+          .map((h: any) => String(h?.content || "")),
+      ];
+      const unverifiedAmounts = findUnverifiedPriceAmounts(reply, verifiedPriceSources);
+      if (unverifiedAmounts.length > 0) {
+        console.warn(JSON.stringify({
+          checkpoint: "PRICE_UNVERIFIED_AMOUNT_BLOCKED",
+          traceId: activeTraceId,
+          conversationId: convId,
+          clinicId: actualClinicId,
+          unverifiedAmountCount: unverifiedAmounts.length,
+        }));
+        reply = formatNoVerifiedInfoReply({
+          locale: conversationLocale,
+          topic: "price",
+          clinicPhone: clinicPhoneForReply,
+          offerHandoff: !isMidFlowInterruption,
+        });
+        noVerifiedInfoReason = "price_not_verified";
+      } else if (!containsPriceAmount(reply) && !statesFreePrice(reply)) {
+        noVerifiedInfoReason = noVerifiedInfoReason || "price_not_verified";
       }
     }
 
@@ -3434,7 +3620,11 @@ GLOBAL RESPONSE STRATEGY (HYBRID KNOWLEDGE):
       promptVersionId: "production",
       knowledgeBaseId: "default",
       retrievedDocumentCount: trainingDocs.length,
-      fallbackReason: String(responsePayload.reply || "").includes("doğrulayamıyorum") ? "groundedness_failure" : "",
+      fallbackReason:
+        (emptyModelReply ? "empty_model_reply" : "") ||
+        noVerifiedInfoReason ||
+        (looksLikeNoVerifiedInfoReply(String(responsePayload.reply || "")) ? "no_verified_info" : ""),
+      technicalErrorCode: emptyModelReply ? "EMPTY_MODEL_REPLY" : undefined,
       appointmentState,
     }));
 

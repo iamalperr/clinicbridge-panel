@@ -34,13 +34,13 @@ describe("FeelinHealthy quote request email notifications", () => {
       status: "waiting_for_assignment",
     });
 
-    expect(content.subject).toBe("Yeni Teklif Talebi – Ada Yılmaz – implant");
+    expect(content.subject).toBe("[FH-LEAD1] Teklif talebi – Diş Tedavisi – Türkiye");
     expect(content.subject).not.toMatch(/implant sayısı|x-ray|röntgen/i);
     expect(content.html).toContain("Hospitadent Mecidiyeköy");
     expect(content.html).toContain("Ada Yılmaz");
     expect(content.html).toContain("ada@example.com");
     expect(content.html).toContain("+905551112233");
-    expect(content.html).toContain("TR");
+    expect(content.html).toContain("Türkiye");
     expect(content.html).toContain("istanbul");
     expect(content.html).toContain("Avrupa Yakası");
     expect(content.html).toContain("2026-09-10");

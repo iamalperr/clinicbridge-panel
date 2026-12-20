@@ -12,7 +12,7 @@ export async function OPTIONS() {
 }
 
 export async function GET(
-  _req: Request,
+  req: Request,
   { params }: { params: Promise<{ agencyId: string }> }
 ) {
   try {
@@ -26,15 +26,26 @@ export async function GET(
       return NextResponse.json({ error: "db unavailable" }, { status: 503, headers: CORS });
     }
 
-    const agencyDoc = await adminDb.collection("agencies").doc(agencyId).get();
+    let agencyDoc = await adminDb.collection("agencies").doc(agencyId).get();
     if (!agencyDoc.exists) {
-      return NextResponse.json({ error: "Agency not found" }, { status: 404, headers: CORS });
+      const bySlug = await adminDb.collection("agencies").where("slug", "==", agencyId).limit(1).get();
+      if (bySlug.empty) {
+        return NextResponse.json({ error: "Agency not found" }, { status: 404, headers: CORS });
+      }
+      agencyDoc = bySlug.docs[0];
     }
 
     const raw = agencyDoc.data()!;
+    const resolvedAgencyId = agencyDoc.id;
+    const { hostAllowed } = await import("@/lib/widget/normalizeHost");
+    const origin = req.headers.get("origin") || req.headers.get("referer") || "";
+    const allowed = [...(Array.isArray(raw.allowedDomains) ? raw.allowedDomains : []), raw.domain].filter(Boolean);
+    if (origin && allowed.length > 0 && !hostAllowed(origin, allowed)) {
+      return NextResponse.json({ error: "Domain not allowed" }, { status: 403, headers: CORS });
+    }
 
     const publicSettings = {
-      agencyId,
+      agencyId: resolvedAgencyId,
       name: raw.name || "Agency",
       branding: {
         primaryColor: raw.branding?.primaryColor || "#10b981",
@@ -43,10 +54,11 @@ export async function GET(
       supportedLanguages: raw.supportedLanguages || ["en"],
       privacy: {
         enabled: true,
-        privacyUrl: raw.privacyUrl || "https://app.clinicbridge-ai.com/kvkk",
+        privacyUrl: raw.privacyUrl || raw.privacySettings?.noticeUrlTr || (raw.slug === "feelinhealthy" ? "https://www.feelinhealthy.com/kvkk" : "https://app.clinicbridge-ai.com/kvkk"),
         requireConsent: true,
       },
       treatmentCategories: raw.treatmentCategories || [],
+      partnerRefParams: raw.settings?.partnerRefParams || ["ref", "partner", "utm_source"],
       widget: {
         title: raw.name || "Health Tourism Assistant",
         assistantName: raw.name || "Health Assistant",
@@ -54,7 +66,7 @@ export async function GET(
         defaultLanguage: "auto",
         messages: {
           tr: {
-            greetingMessage: "Merhaba! Tedavi ihtiyacınız için size en uygun kliniği bulmamıza yardımcı olabiliriz.",
+            greetingMessage: "Merhaba! Tedavi ihtiyacınızı yazın. Kriterlerinize uyan klinikleri listeleyebiliriz; karşılaştırıp teklif isteyebilirsiniz.",
             inputPlaceholder: "Tedavi ihtiyacınızı yazın...",
             quickActions: [
               "Tedavim için doğru kliniği bul",
@@ -63,7 +75,7 @@ export async function GET(
             ],
           },
           en: {
-            greetingMessage: "Hello! We can help you find the right clinic for your treatment needs.",
+            greetingMessage: "Hello! Describe your treatment need. We can list clinics that match your criteria so you can compare them and request quotes.",
             inputPlaceholder: "Describe your treatment needs...",
             quickActions: [
               "Find the right clinic for my treatment",

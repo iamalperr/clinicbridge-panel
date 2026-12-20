@@ -130,7 +130,7 @@ describe("AI temperature policy — runtime resolution", () => {
 
 describe("AI temperature — business-rule invariance", () => {
   it("17–19. guest max 2 and curated matching are independent of temperature", () => {
-    expect(FEELINHEALTHY_CONFIG.maxGuestClinics).toBe(2);
+    expect(FEELINHEALTHY_CONFIG.maxGuestClinics).toBe(3);
     const mockClinics = [
       {
         id: "a",

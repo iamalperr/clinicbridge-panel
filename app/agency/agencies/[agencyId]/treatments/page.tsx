@@ -18,6 +18,7 @@ import {
 import type { TreatmentCatalogItem } from "@/lib/types/matching";
 import type { TreatmentCategory } from "@/lib/types/agency";
 import { TREATMENT_CATEGORIES } from "@/lib/types/agency";
+import { formatCategoryLabel } from "@/lib/agency/treatmentTaxonomy";
 import { useI18n } from "@/lib/i18n-context";
 
 const EMPTY_FORM = {
@@ -43,7 +44,7 @@ export default function TreatmentsPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
 
-  const catLabel = (cat: string) => TREATMENT_CATEGORIES[cat as TreatmentCategory]?.[language === "tr" ? "tr" : "en"] || cat;
+  const catLabel = (cat: string) => formatCategoryLabel(cat, language);
 
   useEffect(() => {
     if (!agencyId) { setLoading(false); return; }

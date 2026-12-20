@@ -37,7 +37,7 @@ describe("Structured Consent Data Generation", () => {
     }, "tr");
 
     expect(data.consentTextBeforeLink).toBe(
-      "Sizlere uygun klinikleri önerebilmemiz ve talebinizi değerlendirebilmemiz için paylaşacağınız kişisel ve sağlıkla ilgili verileri işlememize yönelik onayınıza ihtiyaç duyuyoruz. "
+      "Kriterlerinize uyan klinikleri listeleyebilmemiz ve talebinizi değerlendirebilmemiz için paylaşacağınız kişisel ve sağlıkla ilgili verileri işlememize yönelik onayınıza ihtiyaç duyuyoruz. "
     );
     expect(data.privacyNoticeLabel).toBe("Aydınlatma metnini");
     expect(data.privacyNoticeUrl).toBe("https://feelinhealthy.com/kvkk");
@@ -47,7 +47,7 @@ describe("Structured Consent Data Generation", () => {
     // Concatenated sentence test
     const reconstructed = `${data.consentTextBeforeLink}${data.privacyNoticeLabel}${data.consentTextAfterLink}`;
     expect(reconstructed).toBe(
-      "Sizlere uygun klinikleri önerebilmemiz ve talebinizi değerlendirebilmemiz için paylaşacağınız kişisel ve sağlıkla ilgili verileri işlememize yönelik onayınıza ihtiyaç duyuyoruz. Aydınlatma metnini inceleyerek devam edebilirsiniz."
+      "Kriterlerinize uyan klinikleri listeleyebilmemiz ve talebinizi değerlendirebilmemiz için paylaşacağınız kişisel ve sağlıkla ilgili verileri işlememize yönelik onayınıza ihtiyaç duyuyoruz. Aydınlatma metnini inceleyerek devam edebilirsiniz."
     );
 
     // Ensure no raw markdown brackets exist in text parts
@@ -68,7 +68,7 @@ describe("Structured Consent Data Generation", () => {
     }, "en");
 
     expect(data.consentTextBeforeLink).toBe(
-      "To recommend suitable clinics and evaluate your request, we need your consent to process the personal and health-related information you provide. You can review the "
+      "To list clinics that match your criteria and evaluate your request, we need your consent to process the personal and health-related information you provide. You can review the "
     );
     expect(data.privacyNoticeLabel).toBe("privacy notice");
     expect(data.privacyNoticeUrl).toBe("https://feelinhealthy.com/kvkk");
@@ -77,7 +77,7 @@ describe("Structured Consent Data Generation", () => {
 
     const reconstructed = `${data.consentTextBeforeLink}${data.privacyNoticeLabel}${data.consentTextAfterLink}`;
     expect(reconstructed).toBe(
-      "To recommend suitable clinics and evaluate your request, we need your consent to process the personal and health-related information you provide. You can review the privacy notice before continuing."
+      "To list clinics that match your criteria and evaluate your request, we need your consent to process the personal and health-related information you provide. You can review the privacy notice before continuing."
     );
   });
 });
@@ -94,6 +94,6 @@ describe("FeelinHealthy Configuration & Placeholders", () => {
     expect(FEELINHEALTHY_CONFIG.placeholderTr).not.toContain("EUR");
     expect(FEELINHEALTHY_CONFIG.placeholderEn).not.toContain("budget");
     expect(FEELINHEALTHY_CONFIG.placeholderEn).not.toContain("EUR");
-    expect(FEELINHEALTHY_CONFIG.privacyNoticeUrl).toBe("https://feelinhealthy.com/kvkk");
+    expect(FEELINHEALTHY_CONFIG.privacyNoticeUrl).toBe("https://www.feelinhealthy.com/kvkk");
   });
 });
