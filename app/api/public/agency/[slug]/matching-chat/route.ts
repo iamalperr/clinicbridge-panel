@@ -43,7 +43,11 @@ import {
 } from "@/lib/agency/feelinhealthyConfig";
 import { clinicMatchingCategories, formatClinicMatchCategoryLabel, formatSubTreatmentLabel } from "@/lib/agency/treatmentTaxonomy";
 import { resolveAgencyClinicLimit } from "@/lib/agency/agencyClinicLimit";
-import { clinicCardScore } from "@/lib/agency/clinicLocationMatch";
+import {
+  clinicCardScore,
+  clinicSidePreferenceMismatch,
+  sidePreferenceMismatchLabel,
+} from "@/lib/agency/clinicLocationMatch";
 import { guardMatchedPrices } from "@/lib/agency/priceDisplayGuard";
 import { visibleClinicProfileUrl } from "@/lib/agency/profileLink";
 import { isMedicalAdviceQuestion, medicalAdviceHandoffReply } from "@/lib/agency/medicalAdviceGuard";
@@ -430,6 +434,18 @@ function scoreClinic(
     reason: reasons.join(". ") + (reasons.length > 0 ? "." : ""),
     matchedPrices,
   };
+}
+
+function clinicCardLocationForPreference(
+  clinic: any,
+  locale: string,
+  city?: string | null,
+  side?: string | null
+): string {
+  const base = formatClinicCardLocation(clinic, locale);
+  if (!clinicSidePreferenceMismatch(clinic, city, side)) return base;
+  const label = sidePreferenceMismatchLabel(clinic, locale);
+  return label ? `${base} · ${label}` : base;
 }
 
 function clinicMatchReason(locale: string): string {
@@ -1619,7 +1635,7 @@ export async function POST(
     if (isFeelinHealthy) {
       // Persist city / side from the current (or replayed) treatment request without
       // inventing Istanbul when neither was mentioned.
-      const incomingText = `${finalMessage || message || ""} ${agencySlotsExtracted.extracted.city || ""} ${agencySlotsExtracted.extracted.district || ""}`;
+      const incomingText = `${finalMessage || message || ""} ${ctx.pendingHealthRequest || ""} ${agencySlotsExtracted.extracted.city || ""} ${agencySlotsExtracted.extracted.district || ""}`;
       const sideRes = resolveIstanbulSideFromText(incomingText);
       // Only adopt a newly mentioned city. Never overwrite an explicit selection.
       if (sideRes.city && !ctx.selectedCity) {
@@ -3411,7 +3427,12 @@ export async function POST(
               parsed.treatmentCategory || getAgencyTreatmentContext(newCtx).category,
               currentLang
             ),
-            location: formatClinicCardLocation(clinic, currentLang),
+            location: clinicCardLocationForPreference(
+              clinic,
+              currentLang,
+              getAgencySelectedCity(newCtx),
+              getAgencyIstanbulSide(newCtx)
+            ),
             rating: clinic.rating || undefined,
             reviews: clinic.reviewCount || undefined,
             matchScore: clinicCardScore({
@@ -4030,7 +4051,12 @@ export async function POST(
               parsed.treatmentCategory || getAgencyTreatmentContext(newCtx).category,
               currentLang
             ),
-            location: formatClinicCardLocation(clinic, currentLang),
+            location: clinicCardLocationForPreference(
+              clinic,
+              currentLang,
+              getAgencySelectedCity(newCtx),
+              getAgencyIstanbulSide(newCtx)
+            ),
             rating: clinic.rating || undefined,
             reviews: clinic.reviewCount || undefined,
             matchScore: clinicCardScore({

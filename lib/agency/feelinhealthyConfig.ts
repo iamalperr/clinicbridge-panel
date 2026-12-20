@@ -693,7 +693,8 @@ const ANATOLIAN_DISTRICT_KEYWORDS = [
   "kadikoy", "kadıköy", "uskudar", "üsküdar", "camlica", "çamlıca",
   "pendik", "atasehir", "ataşehir", "umraniye", "ümraniye", "maltepe",
   "kartal", "serifali", "şerifali", "sancaktepe", "tuzla", "kurtkoy", "kurtköy",
-  "bostanci", "bostancı", "cekmekoy", "çekmeköy", "beykoz"
+  "bostanci", "bostancı", "cekmekoy", "çekmeköy", "beykoz",
+  "gebze", "sultanbeyli", "sultanbeylı"
 ];
 
 const EUROPEAN_DISTRICT_KEYWORDS = [
@@ -1594,7 +1595,7 @@ export function formatClinicCardLocation(clinic: any, locale: string = "tr"): st
   // If not Istanbul, return standard city name
   // Workaround for Turkish dotless i (ı) / dotted I (İ) matching
   const normalizedCity = rawCity.replace(/i̇/g, "i").replace(/ı/g, "i").replace(/istanbul/g, "istanbul");
-  const isIstanbul = normalizedCity.includes("istanbul") || cName.includes("istanbul") || cSlug.includes("istanbul") || cName.includes("camlica") || cName.includes("mecidiyekoy") || cName.includes("bht") || cName.includes("atakoy") || cSlug.includes("dis-akademisi");
+  const isIstanbul = normalizedCity.includes("istanbul") || normalizedCity.includes("kocaeli") || normalizedCity.includes("gebze") || cName.includes("istanbul") || cSlug.includes("istanbul") || cName.includes("camlica") || cName.includes("mecidiyekoy") || cName.includes("bht") || cName.includes("atakoy") || cSlug.includes("dis-akademisi") || cSlug.includes("anadolu-medical") || cName.includes("anadolu medical") || ((cName.includes("lokman") || cSlug.includes("lokman")) && (normalizedCity.includes("istanbul") || cName.includes("istanbul") || cSlug.includes("istanbul")));
   
   if (!isIstanbul) {
     const cityCap = clinic.location?.city || "Türkiye";
@@ -1603,7 +1604,7 @@ export function formatClinicCardLocation(clinic: any, locale: string = "tr"): st
   }
 
   // Check which side this clinic belongs to
-  const sideRes = resolveIstanbulSideFromText(`${cName} ${cSlug} ${clinic.location?.address || ""} ${clinic.location?.district || ""}`);
+  const sideRes = resolveIstanbulSideFromText(`${cName} ${cSlug} ${clinic.location?.city || ""} ${clinic.location?.address || ""} ${clinic.location?.district || ""}`);
   const side = sideRes.side || (cSlug.includes("camlica") || cSlug.includes("lokman") || cSlug.includes("dis-akademisi") || cSlug.includes("anadolu-medical") ? "anatolian" : "european");
 
   let districtSubtitle = "";

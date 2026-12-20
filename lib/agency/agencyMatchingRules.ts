@@ -27,6 +27,11 @@ import {
   resolveAgencyClinicLimit,
 } from "./agencyClinicLimit";
 import { autoMatchClinics } from "./autoMatchClinics";
+import {
+  clinicMatchesCity,
+  clinicMatchesSide,
+  rankClinicsBySidePreference,
+} from "./clinicLocationMatch";
 
 /** @deprecated Use DEFAULT_AGENCY_CLINIC_LIMIT. Kept for existing imports. */
 export const PLATFORM_MAX_RECOMMENDED_CLINICS = DEFAULT_AGENCY_CLINIC_LIMIT;
@@ -317,6 +322,8 @@ function applyDynamicRule(input: {
     if (!found) continue;
     if (!isClinicActiveLinked(found)) continue;
     if (matching.some((e) => e.id === found.id)) continue;
+    if (!clinicMatchesCity(found, city)) continue;
+    if (!clinicMatchesSide(found, city, input.side)) continue;
     matching.push(found);
   }
 
@@ -335,6 +342,12 @@ function applyDynamicRule(input: {
       matching.push(clinic);
     }
   }
+
+  matching.splice(
+    0,
+    matching.length,
+    ...rankClinicsBySidePreference(matching, city, input.side).slice(0, maxClinics)
+  );
 
   const locationRule: CuratedLocationRule | null = {
     city: rule.city,
@@ -445,8 +458,15 @@ export function resolveAgencyClinicRecommendations(input: {
       input.side,
       availableClinics
     );
-    const filtered = curated.matchingCuratedClinics.filter(
-      (c: any) => !FEELINHEALTHY_NEVER_RECOMMEND_CLINIC_IDS.has(String(c.id))
+    const filtered = rankClinicsBySidePreference(
+      curated.matchingCuratedClinics.filter(
+        (c: any) =>
+          !FEELINHEALTHY_NEVER_RECOMMEND_CLINIC_IDS.has(String(c.id)) &&
+          clinicMatchesCity(c, input.city) &&
+          clinicMatchesSide(c, input.city, input.side)
+      ),
+      input.city,
+      input.side
     );
     return {
       ...curated,
