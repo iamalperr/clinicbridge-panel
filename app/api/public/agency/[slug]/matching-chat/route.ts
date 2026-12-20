@@ -42,6 +42,7 @@ import {
   getAvailableCitiesForTreatment,
 } from "@/lib/agency/feelinhealthyConfig";
 import { clinicMatchingCategories, formatClinicMatchCategoryLabel, formatSubTreatmentLabel } from "@/lib/agency/treatmentTaxonomy";
+import { buildClinicDoctorMatch } from "@/lib/agency/doctorTreatmentMatch";
 import { resolveAgencyClinicLimit } from "@/lib/agency/agencyClinicLimit";
 import {
   clinicCardScore,
@@ -3405,18 +3406,6 @@ export async function POST(
         recommendations = displayedClinics.map((clinic: any) => {
           const { matchedPrices } = scoreClinic(clinic, allPricing, parsed);
           const cDocs = allDoctors.filter(d => d.clinicId === clinic.id);
-          const trLower = (parsed.subTreatment || parsed.treatmentCategory || "").toLowerCase();
-          const relevantDocs = cDocs.filter(d => {
-            if (!trLower) return true;
-            const dStr = [
-              ...(d.treatmentCategories || []),
-              ...(d.subTreatments || []),
-              ...(d.highlightedTreatments || []),
-              ...(d.expertiseAreas || []),
-              d.specialty || ""
-            ].join(" ").toLowerCase();
-            return dStr.includes(trLower);
-          });
 
           return {
             clinicId: clinic.id,
@@ -3453,25 +3442,11 @@ export async function POST(
             accommodation: clinic.accommodation !== false,
             transfer: clinic.transfer !== false,
             shortDescription: clinic.shortDescription || clinic.overview || "",
-            doctorMatch: {
-              hasRelevantDoctors: (relevantDocs.length > 0 ? relevantDocs : cDocs).length > 0,
-              relevantDoctorCount: relevantDocs.length || cDocs.length,
-              displayedDoctorCount: Math.min(2, relevantDocs.length || cDocs.length),
-              matchBasis: relevantDocs.length > 0 ? "treatment" : "clinic_default",
-              doctors: (relevantDocs.length > 0 ? relevantDocs : cDocs).map(d => ({
-                id: d.id,
-                fullName: resolveDoctorFullName(d),
-                title: d.title || "",
-                specialty: d.specialty || (d.expertiseAreas && d.expertiseAreas.length > 0 ? d.expertiseAreas[0] : ""),
-                languages: d.supportedLanguages || [],
-                photoUrl: d.photoUrl || null,
-                experienceYears: d.experienceYears || null,
-                education: d.education || null,
-                shortBio: d.shortBio || null,
-                treatmentCategories: d.treatmentCategories || [],
-                subTreatments: d.subTreatments || []
-              }))
-            }
+            doctorMatch: buildClinicDoctorMatch({
+              doctors: cDocs,
+              category: parsed.treatmentCategory || getAgencyTreatmentContext(newCtx).category,
+              subTreatment: parsed.subTreatment || getAgencyTreatmentContext(newCtx).subcategory,
+            })
           };
         });
       } else if (!isFeelinHealthy) {
@@ -3500,44 +3475,11 @@ export async function POST(
           accommodation: clinic.accommodation !== false,
           transfer: clinic.transfer !== false,
           shortDescription: clinic.shortDescription || clinic.overview || "",
-          doctorMatch: (() => {
-            // Resolve doctors for this clinic and treatment
-            const cDocs = allDoctors.filter(d => d.clinicId === clinic.id);
-            const relevantDocs = cDocs.filter(d => {
-              if (!parsed.subTreatment && !parsed.treatmentCategory) return true; // if no specific intent, show all
-              const trLower = (parsed.subTreatment || parsed.treatmentCategory || "").toLowerCase();
-              const dStr = [
-                ...(d.treatmentCategories || []),
-                ...(d.subTreatments || []),
-                ...(d.highlightedTreatments || []),
-                ...(d.expertiseAreas || []),
-                d.specialty || ""
-              ].join(" ").toLowerCase();
-              return dStr.includes(trLower);
-            });
-            
-            if (cDocs.length === 0) return { hasRelevantDoctors: false, relevantDoctorCount: 0, displayedDoctorCount: 0, matchBasis: "none", doctors: [] };
-            
-            return {
-              hasRelevantDoctors: relevantDocs.length > 0,
-              relevantDoctorCount: relevantDocs.length || cDocs.length,
-              displayedDoctorCount: Math.min(2, relevantDocs.length || cDocs.length),
-              matchBasis: relevantDocs.length > 0 ? "treatment" : "clinic_default",
-              doctors: (relevantDocs.length > 0 ? relevantDocs : cDocs).map(d => ({
-                id: d.id,
-                fullName: resolveDoctorFullName(d),
-                title: d.title || "",
-                specialty: d.specialty || (d.expertiseAreas && d.expertiseAreas.length > 0 ? d.expertiseAreas[0] : ""),
-                languages: d.supportedLanguages || [],
-                photoUrl: d.photoUrl || null,
-                experienceYears: d.experienceYears || null,
-                education: d.education || null,
-                shortBio: d.shortBio || null,
-                treatmentCategories: d.treatmentCategories || [],
-                subTreatments: d.subTreatments || []
-              }))
-            };
-          })()
+          doctorMatch: buildClinicDoctorMatch({
+            doctors: allDoctors.filter(d => d.clinicId === clinic.id),
+            category: parsed.treatmentCategory,
+            subTreatment: parsed.subTreatment,
+          })
         }));
       }
 
@@ -4077,6 +4019,11 @@ export async function POST(
             accommodation: clinic.accommodation !== false,
             transfer: clinic.transfer !== false,
             shortDescription: clinic.shortDescription || clinic.overview || "",
+            doctorMatch: buildClinicDoctorMatch({
+              doctors: (allDoctors || []).filter((d: any) => d.clinicId === clinic.id),
+              category: parsed.treatmentCategory || getAgencyTreatmentContext(newCtx).category,
+              subTreatment: parsed.subTreatment || getAgencyTreatmentContext(newCtx).subcategory,
+            }),
           } as ClinicRecommendation;
         });
         if (recommendations.length > 0) {
@@ -4144,29 +4091,11 @@ export async function POST(
           accommodation: clinic.accommodation !== false,
           transfer: clinic.transfer !== false,
           shortDescription: clinic.shortDescription || "",
-          doctorMatch: (() => {
-            const cDocs = allDoctors.filter(d => d.clinicId === clinic.id);
-            if (cDocs.length === 0) return { hasRelevantDoctors: false, relevantDoctorCount: 0, displayedDoctorCount: 0, matchBasis: "none", doctors: [] };
-            return {
-              hasRelevantDoctors: true,
-              relevantDoctorCount: cDocs.length,
-              displayedDoctorCount: Math.min(2, cDocs.length),
-              matchBasis: "clinic_default",
-              doctors: cDocs.map(d => ({
-                id: d.id,
-                fullName: resolveDoctorFullName(d),
-                title: d.title || "",
-                specialty: d.specialty || (d.expertiseAreas && d.expertiseAreas.length > 0 ? d.expertiseAreas[0] : ""),
-                languages: d.supportedLanguages || [],
-                photoUrl: d.photoUrl || null,
-                experienceYears: d.experienceYears || null,
-                education: d.education || null,
-                shortBio: d.shortBio || null,
-                treatmentCategories: d.treatmentCategories || [],
-                subTreatments: d.subTreatments || []
-              }))
-            };
-          })()
+          doctorMatch: buildClinicDoctorMatch({
+            doctors: allDoctors.filter(d => d.clinicId === clinic.id),
+            category: parsed.treatmentCategory,
+            subTreatment: parsed.subTreatment,
+          })
         };
 
         let clinicReply =

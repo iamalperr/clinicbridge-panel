@@ -1709,7 +1709,7 @@ export default function FeelinHealthyLive() {
                                           </div>
                                         )}
                                         <div>
-                                          <p style={{ fontSize: 12, fontWeight: 700, color: C.text }}>{doc.title ? `${doc.title} ` : ""}{doc.fullName}</p>
+                                          <p style={{ fontSize: 12, fontWeight: 700, color: C.text }}>{[doc.title, doc.fullName].filter(Boolean).join(" ").replace(/\b(Dt|Dr|Op|Uzm|Prof|Doç)\.\s+\1\./gi, "$1.")}</p>
                                           <p style={{ fontSize: 10, color: C.textSec }}>
                                             {doc.specialty}
                                             {doc.experienceYears ? (lang === "tr" ? ` • ${doc.experienceYears} yıl deneyim` : ` • ${doc.experienceYears} yrs exp`) : ""}
