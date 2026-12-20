@@ -3427,9 +3427,10 @@ export async function POST(
             matchScore: clinicCardScore({
               clinic,
               category: parsed.treatmentCategory || getAgencyTreatmentContext(newCtx).category,
-              subTreatment: parsed.subTreatment,
+              subTreatment: parsed.subTreatment || getAgencyTreatmentContext(newCtx).subcategory,
               city: getAgencySelectedCity(newCtx),
               side: getAgencyIstanbulSide(newCtx),
+              language: currentLang,
             }),
             matchedPrices: guardMatchedPrices(matchedPrices, { showPriceRange }).map((price) => ({
               ...price,
@@ -4004,9 +4005,10 @@ export async function POST(
             matchScore: clinicCardScore({
               clinic,
               category: parsed.treatmentCategory || getAgencyTreatmentContext(newCtx).category,
-              subTreatment: parsed.subTreatment,
+              subTreatment: parsed.subTreatment || getAgencyTreatmentContext(newCtx).subcategory,
               city: getAgencySelectedCity(newCtx),
               side: getAgencyIstanbulSide(newCtx),
+              language: currentLang,
             }),
             matchedPrices: guardMatchedPrices(matchedPrices, { showPriceRange }).map((price) => ({
               ...price,
