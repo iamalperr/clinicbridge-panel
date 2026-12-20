@@ -26,6 +26,43 @@ firebase deploy --only firestore:indexes
 
 Index hazır olana kadar sayfa boş liste yerine "Index hazırlanıyor" uyarısı gösterir.
 
+## Deploy sonrası çalıştırılacaklar
+
+Uygulama kodu yayınlandıktan sonra aşağıdaki adımları **sırayla** çalıştırın. Taxonomy ve profil-link adımlarında önce dry-run çıktısını kontrol edin.
+
+1. Firestore indexlerini yayınlayın (Bilgi Havuzu hâlâ "Index hazırlanıyor" diyorsa):
+
+```bash
+firebase deploy --only firestore:indexes
+```
+
+2. Tedavi taxonomy migration. Önce dry-run, çıktıyı gösterin, sonra `--apply`:
+
+```bash
+npx tsx scripts/migrate-treatment-taxonomy.ts
+npx tsx scripts/migrate-treatment-taxonomy.ts --apply
+```
+
+3. FeelinHealthy bilgi havuzunu yükleyin:
+
+```bash
+npx tsx scripts/seed-feelinhealthy-knowledge.ts
+```
+
+4. Klinik profil linklerini kontrol edin. 404 olanlar `--apply` ile `profileLinkBroken: true` işaretlenir ve kartta gizlenir:
+
+```bash
+npx tsx scripts/check-clinic-profile-links.ts
+npx tsx scripts/check-clinic-profile-links.ts --apply
+```
+
+İsteğe bağlı: mevcut "Test Demo" / `info@clinicbridge-ai.com` / `/demo/*` lead'lerini işaretlemek için:
+
+```bash
+npx tsx scripts/migrate-lead-country-iso-and-test-flags.ts
+npx tsx scripts/migrate-lead-country-iso-and-test-flags.ts --apply
+```
+
 ## Yerel önizleme taraması
 
 Sunucudan açılamayan bir klinik sitesini bu makineden tarar. Sunucudaki crawl ve çıkarım kodunu kullanır. CAPTCHA çözmez ve bot korumasını aşmaz.
