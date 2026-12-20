@@ -28,6 +28,50 @@ import {
   agencyTurnLocale,
   isTurkishAgencyLocale,
 } from "./agencyConversationLocale";
+import { isPlausiblePatientFullName } from "@/lib/conversation/slotParsing";
+
+const UNUSABLE_FIRST_NAMES = new Set([
+  "in", "on", "at", "to", "from", "the", "nl", "en", "tr", "de", "sv",
+]);
+
+/** First name safe to put in a greeting. Empty when the stored value is not a person name. */
+export function usablePatientFirstName(context: {
+  patientName?: string | null;
+  firstName?: string | null;
+  fullName?: string | null;
+} | null | undefined): string {
+  const full = String(context?.patientName || context?.fullName || "").trim();
+  if (full && isPlausiblePatientFullName(full)) {
+    return full.split(/\s+/)[0] || "";
+  }
+  const first = String(context?.firstName || "").trim();
+  if (
+    first &&
+    first.length >= 2 &&
+    !UNUSABLE_FIRST_NAMES.has(first.toLowerCase()) &&
+    /^\p{L}/u.test(first)
+  ) {
+    return first;
+  }
+  return "";
+}
+
+function intakeThanksGreeting(locale: string, firstName: string, acknowledge: boolean): string {
+  const lang = agencyTurnLocale(locale);
+  if (firstName) {
+    if (lang === "tr") return `Teşekkür ederim ${firstName}. `;
+    if (lang === "nl") return `Dank u, ${firstName}. `;
+    if (lang === "sv") return `Tack, ${firstName}. `;
+    if (lang === "de") return `Danke, ${firstName}. `;
+    return `Thank you, ${firstName}. `;
+  }
+  if (!acknowledge) return "";
+  if (lang === "tr") return "Teşekkür ederim. ";
+  if (lang === "nl") return "Dank u. ";
+  if (lang === "sv") return "Tack. ";
+  if (lang === "de") return "Danke. ";
+  return "Thank you. ";
+}
 
 function usesEnglishFallbackCopy(locale?: string | null): boolean {
   return !isTurkishAgencyLocale(locale);
@@ -2103,18 +2147,10 @@ export function getGroupIntakePrompt(
 
   if (status.currentGroup === 1) {
     const example = pickStaticGroup1Example(locale);
-    const name = context.patientName ? String(context.patientName).split(" ")[0] : "";
-    const greetingTr = name ? `Teşekkür ederim ${name}. ` : "";
-    const greetingLang = agencyTurnLocale(locale);
-    const greetingEn = name
-      ? greetingLang === "nl"
-        ? `Dank u, ${name}. `
-        : greetingLang === "sv"
-          ? `Tack, ${name}. `
-          : greetingLang === "de"
-            ? `Danke, ${name}. `
-            : `Thank you, ${name}. `
-      : "";
+    const name = usablePatientFirstName(context);
+    const acknowledge = missing.length > 0 && missing.length < 3;
+    const greetingTr = intakeThanksGreeting(locale, name, acknowledge);
+    const greetingEn = greetingTr;
 
     // Ask only for what is still missing — patients need not restate everything.
     if (missing.length > 0 && missing.length < 3) {
@@ -2172,18 +2208,9 @@ export function getGroupIntakePrompt(
   }
 
   if (status.currentGroup === 2) {
-    const name = context.patientName ? context.patientName.split(" ")[0] : "";
-    const greetingTr = name ? `Teşekkürler ${name}. ` : "";
-    const greetingLang = agencyTurnLocale(locale);
-    const greetingEn = name
-      ? greetingLang === "nl"
-        ? `Dank u, ${name}. `
-        : greetingLang === "sv"
-          ? `Tack, ${name}. `
-          : greetingLang === "de"
-            ? `Danke, ${name}. `
-            : `Thank you, ${name}. `
-      : "";
+    const name = usablePatientFirstName(context);
+    const greetingTr = intakeThanksGreeting(locale, name, true);
+    const greetingEn = greetingTr;
     const example = isEn ? GROUP2_EXAMPLE.en : GROUP2_EXAMPLE.tr;
 
     if (missing.length === 3) {

@@ -38,7 +38,7 @@ import {
   type SlotOutcomes,
 } from "./slotParsing";
 
-export { looksLikeRequestPhrase } from "./slotParsing";
+export { looksLikeRequestPhrase, isPlausiblePatientFullName } from "./slotParsing";
 
 export interface ExtractSlotsOptions {
   /** Clinic hours used to read 12-hour-ambiguous clocks ("saat iki"). Omitted → literal 24h reading. */

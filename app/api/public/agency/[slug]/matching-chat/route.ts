@@ -10,6 +10,7 @@ import {
   ConversationFeatureFlags,
   ConversationLogger,
   looksLikeRequestPhrase,
+  isPlausiblePatientFullName,
   formatEmergencyResponse
 } from "@/lib/conversation";
 import {
@@ -1528,10 +1529,24 @@ export async function POST(
           ).state
         );
       }
-      if (agencySlotsExtracted.extracted.firstName) {
+      if (
+        agencySlotsExtracted.extracted.firstName &&
+        isPlausiblePatientFullName(
+          [agencySlotsExtracted.extracted.firstName, agencySlotsExtracted.extracted.lastName]
+            .filter(Boolean)
+            .join(" ")
+        )
+      ) {
         ctx.firstName = agencySlotsExtracted.extracted.firstName;
       }
-      if (agencySlotsExtracted.extracted.lastName) {
+      if (
+        agencySlotsExtracted.extracted.lastName &&
+        isPlausiblePatientFullName(
+          [agencySlotsExtracted.extracted.firstName || ctx.firstName, agencySlotsExtracted.extracted.lastName]
+            .filter(Boolean)
+            .join(" ")
+        )
+      ) {
         ctx.lastName = agencySlotsExtracted.extracted.lastName;
       }
       if (agencySlotsExtracted.extracted.phone && !ctx.patientPhone) {
@@ -2926,7 +2941,8 @@ export async function POST(
     if (
       parsed.patientName &&
       !isReplayedTreatmentRequest &&
-      !looksLikeRequestPhrase(parsed.patientName)
+      !looksLikeRequestPhrase(parsed.patientName) &&
+      isPlausiblePatientFullName(parsed.patientName)
     ) {
       newCtx.patientName = parsed.patientName;
     }
