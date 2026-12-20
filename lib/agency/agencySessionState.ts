@@ -164,6 +164,8 @@ export interface AgencySessionStateKnown {
   language?: string;
   /** Locked conversation language for this session (tr|en|de|nl|sv). */
   conversationLanguage?: string;
+  /** Latest patient utterance, used for flow questions such as seeing clinics first. */
+  lastUserMessage?: string;
   isGuestUser?: boolean;
   processingMode?: AgencyProcessingMode;
   /** Legacy persistence helper may read this; keep as unknown for Date/string. */

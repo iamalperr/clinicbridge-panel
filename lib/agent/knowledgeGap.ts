@@ -19,6 +19,15 @@ const KNOWLEDGE_GAP_PATTERNS: RegExp[] = [
   // DE
   /keine bestätigte Information/i,
   /nicht in meinen bestätigten Klinikangaben/i,
+  /nicht zuverlässig bestätigen/i,
+  // NL
+  /niet betrouwbaar bevestigen/i,
+  /geen geverifieerde informatie/i,
+  // SV
+  /inte tillförlitligt bekräfta/i,
+  /ingen verifierad information/i,
+  // EN agency copy
+  /cannot reliably verify this information/i,
 ];
 
 export function isKnowledgeGapReply(reply: string | null | undefined): boolean {

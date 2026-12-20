@@ -5,6 +5,7 @@ import {
   type AgencySessionState,
   type AgencySessionStateInputMaybe,
 } from "@/lib/agency/agencySessionState";
+import { classifyTurnFailure } from "@/lib/agent/persistence";
 
 /**
  * Persist a derived conversation summary document.
@@ -42,14 +43,18 @@ export async function saveConversationStateAsync(
       fullHistory.push({ role: "assistant", content: replyText, type: replyType });
     }
 
+    const lastUserMessage = [...fullHistory]
+      .reverse()
+      .find((entry) => entry.role === "user");
+    const failureKind = classifyTurnFailure(replyText);
     await adminDb.collection("agencies").doc(agencyId).collection("conversations").doc(String(ctx.sessionId)).set({
       agencyId,
       patientName: ctx.patientName || "",
-      language: ctx.language || "tr",
+      language: ctx.conversationLanguage || ctx.language || "tr",
       treatmentCategory: ctx.lastTreatmentCategory || "",
       subTreatment: ctx.lastSubTreatment || "",
       location: ctx.lastLocation || "",
-      status,
+      status: failureKind ? "unanswered" : status,
       leadStage: ctx.leadStage || "discovery",
       messagesCount: fullHistory.length,
       aiCompletionRate,
@@ -59,7 +64,14 @@ export async function saveConversationStateAsync(
       history: fullHistory,
       lastActivityAt: new Date(),
       updatedAt: new Date(),
-      createdAt: ctx.createdAt || new Date()
+      createdAt: ctx.createdAt || new Date(),
+      ...(failureKind
+        ? {
+            failureKind,
+            needsTraining: failureKind === "knowledge_gap",
+            trainingTopic: String(lastUserMessage?.content || "").slice(0, 60),
+          }
+        : {}),
     }, { merge: true });
   } catch (err) {
     console.error("[matching-chat] Failed to save conversation state:", err);

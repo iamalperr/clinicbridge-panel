@@ -28,6 +28,7 @@ import {
   getTreatmentClarificationPrompt,
   isReadyForClinicMatching,
   isQuoteContactComplete,
+  isSeeClinicsFirstRequest,
   getClinicMatchingReadyReply,
   getEmptyMatchProcessReply,
   buildEmptyMatchCityEscalation,
@@ -42,6 +43,7 @@ import {
   getAvailableCitiesForTreatment,
 } from "@/lib/agency/feelinhealthyConfig";
 import { clinicMatchingCategories, formatClinicMatchCategoryLabel, formatSubTreatmentLabel } from "@/lib/agency/treatmentTaxonomy";
+import { formatAgencyKnowledgeGapReply } from "@/lib/agency/agencyKnowledgeGapReply";
 import { buildClinicDoctorMatch } from "@/lib/agency/doctorTreatmentMatch";
 import { resolveAgencyClinicLimit } from "@/lib/agency/agencyClinicLimit";
 import {
@@ -2868,7 +2870,8 @@ export async function POST(
     // "cannot verify" message — use the approved pricing follow-up lexicon instead.
     if (relevantKbRecords && relevantKbRecords.length > 0 && 
         (parsed.intent === "clinic_question" || parsed.intent === "pricing_question" || parsed.intent === "doctor_question") &&
-        parsed.replyText && !parsed.replyText.includes("doğrulamıyorum") && !parsed.replyText.includes("erişemediğim")) {
+        parsed.replyText && !parsed.replyText.includes("doğrulamıyorum") && !parsed.replyText.includes("erişemediğim") &&
+        !isSeeClinicsFirstRequest(finalMessage || message)) {
         const { validateGroundedness } = await import("@/lib/services/retrievalService");
         const contextStr = relevantKbRecords.map((k: any) => `## ${k.title}\n${k.content}`).join("\n\n");
         // Groundedness check
@@ -2886,7 +2889,7 @@ export async function POST(
                treatmentHint: parsed.subTreatment || parsed.treatmentCategory || ctx.lastSubTreatment || ctx.lastTreatmentCategory,
              });
            } else {
-             parsed.replyText = "Bu bilgiyi şu anda sistemimizdeki klinik verilerinden güvenilir şekilde doğrulayamıyorum. Yanlış yönlendirmemek için klinik ekibinden teyit edilmesi gerekir.";
+             parsed.replyText = formatAgencyKnowledgeGapReply(conversationLocale);
            }
         }
     }
