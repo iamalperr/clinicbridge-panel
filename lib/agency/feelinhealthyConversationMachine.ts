@@ -6,9 +6,9 @@
  * invent a competing stage order.
  *
  * Canonical journey:
- *   greeting → treatment intent → consent → G1 → G2 → G3
+ *   greeting → treatment intent → consent → travel details
  *   → city (if unknown) → Istanbul side (if required) → matching
- *   → clinic selection → selected_clinic → quote
+ *   → clinic selection → quote contact (name + email; phone optional) → quote
  */
 
 import {
@@ -22,6 +22,7 @@ import {
   getCuratedClinicsForFeelinHealthy,
   normalizeTreatmentBranch,
   isLocationExpansionAffirmative,
+  isSeeClinicsFirstRequest,
   type LocationDecision,
 } from "./feelinhealthyConfig";
 import {
@@ -39,7 +40,6 @@ import {
   normalizeAgencySessionState,
   updateAgencyFieldWithProvenanceNow,
 } from "./agencySessionState";
-
 // ─── Stages ──────────────────────────────────────────────────────────────────
 
 export type FeelinHealthyStage =
@@ -238,10 +238,8 @@ function deriveStage(input: {
   if (input.consentStatus !== "accepted") {
     return input.treatmentBranch || input.consentStatus === "pending" ? "consent" : "greeting";
   }
-  if (!input.intake.group1Complete) return "intake_group_1";
-  if (!input.intake.group2Complete) return "intake_group_2";
-  if (!input.intake.group3Complete) return "intake_group_3";
   if (!input.treatmentBranch) return "ask_treatment";
+  if (!input.intake.group1Complete) return "intake_group_1";
   if (!input.city) return "city_selection";
   if (
     input.city === "istanbul" &&
@@ -251,6 +249,7 @@ function deriveStage(input: {
   ) {
     return "istanbul_side_selection";
   }
+  if (input.hasRecommendations && !input.intake.group2Complete) return "clinic_selection";
   if (input.hasRecommendations) return "clinic_selection";
   return "matching";
 }
@@ -305,31 +304,22 @@ export function resolveNextConversationAction(
   // Explicit post-quote rematch unlocks matching while preserving historical quote.
   if (state.quoteCreated && !rematchRequested) return { kind: "quote" };
   if (state.assistantRole === "clinic_coordinator") {
-    if (!state.intake.allComplete) {
-      return buildIntakeAction(
-        !state.intake.group1Complete ? 1 : !state.intake.group2Complete ? 2 : 3,
-        state,
-        locale,
-        promptCtx
-      );
+    if (!state.intake.group2Complete) {
+      return buildIntakeAction(2, state, locale, promptCtx);
     }
     return { kind: "selected_clinic" };
   }
 
-  // 2–4. Intake groups (never restarted once complete)
-  if (!state.intake.group1Complete) {
-    return buildIntakeAction(1, state, locale, promptCtx);
-  }
-  if (!state.intake.group2Complete) {
-    return buildIntakeAction(2, state, locale, promptCtx);
-  }
-  if (!state.intake.group3Complete) {
-    return buildIntakeAction(3, state, locale, promptCtx);
-  }
-
-  // 5. Treatment
+  // Treatment details before location and matching.
   if (!state.treatment.confirmed) {
     return { kind: "ask_treatment", prompt: getTreatmentClarificationPrompt(locale) };
+  }
+
+  const seeClinicsFirst = isSeeClinicsFirstRequest(
+    String((rawCtx as any)?.lastUserMessage || (promptCtx as any)?.lastUserMessage || "")
+  );
+  if (!state.intake.group1Complete && !seeClinicsFirst) {
+    return buildIntakeAction(1, state, locale, promptCtx);
   }
 
   // Location decision (city → side → ready)

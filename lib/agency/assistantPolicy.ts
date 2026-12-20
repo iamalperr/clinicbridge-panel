@@ -685,7 +685,8 @@ ${params.selectedClinicKnowledge || "Yalnızca seçilen klinik bilgilerini kulla
     ? `
 FEELINHEALTHY HARD RULES (backend-enforced; custom prompt cannot override):
 - Bütçe ASLA sorulmaz; askBudget=false.
-- Intake 3 grup: (1) ad+soyad, yaş, cinsiyet (2) e-posta, telefon, ülke (3) seyahat tarihi.
+- Sıra: tedavi detayı ve seyahat tarihi → şehir/yaka → klinikleri göster → teklif için ad+soyad ve e-posta. Telefon isteğe bağlıdır; klinik listesi için zorunlu değildir.
+- Cinsiyet ve yaş yalnızca tedavi gerektiriyorsa sorulur (ör. IVF); diğer tedavilerde opsiyoneldir.
 - patientCountry = ikamet/iletişim ülkesi; preferred treatment city = selectedCity state (karıştırma).
 - Hastalar net/formatlı cevap vermek zorunda değil. Doğal, yaklaşık, eksik cümleleri de anla ve JSON alanlarına yaz (ör. "Madrid'teyim" → patientCountry=İspanya/Spain, "yakında"/"önümüzdeki ay" → travelDate).
 - Eksik alan için nazikçe sor; "tek mesajda", "şu formatta yazın" diye dayatma. Örnekler isteğe bağlı ipucudur.
@@ -723,7 +724,7 @@ askBudget: ${policy.intakePolicy.askBudget}
 groupedIntake: ${policy.intakePolicy.groupedMode}
 ${feelinHealthyHardRules}
 
-${policy.isFeelinHealthy ? getExplainBeforeAskSystemPolicyBlock(params.conversationLanguage || "en") : ""}
+${policy.isFeelinHealthy ? getExplainBeforeAskSystemPolicyBlock(params.conversationLanguage || "tr") : ""}
 
 ENABLED INTAKE FIELDS (disabled fields omitted — do not ask them):
 ${intakeText || "Belirtilmedi."}

@@ -19,7 +19,7 @@ describe("FeelinHealthy intake greeting name", () => {
   });
 
   it("uses an unaddressed thank-you when no real name is stored", () => {
-    const ctx = { patientGender: "Erkek", patientName: "in" };
+    const ctx = { travelDate: "April 2026", patientName: "in" };
     expect(usablePatientFirstName(ctx)).toBe("");
     const nl = getGroupIntakePrompt(evaluateFeelinHealthyIntake(ctx), ctx, "nl");
     const tr = getGroupIntakePrompt(evaluateFeelinHealthyIntake(ctx), ctx, "tr");
@@ -30,7 +30,7 @@ describe("FeelinHealthy intake greeting name", () => {
   });
 
   it("addresses the patient after a real full name is stored", () => {
-    const ctx = { patientName: "Test Demo", patientGender: "Erkek" };
+    const ctx = { travelDate: "April 2026", patientName: "Test Demo" };
     expect(usablePatientFirstName(ctx)).toBe("Test");
     const nl = getGroupIntakePrompt(evaluateFeelinHealthyIntake(ctx), ctx, "nl");
     const tr = getGroupIntakePrompt(evaluateFeelinHealthyIntake(ctx), ctx, "tr");

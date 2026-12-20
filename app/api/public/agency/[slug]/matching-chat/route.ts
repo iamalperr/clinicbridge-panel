@@ -27,6 +27,7 @@ import {
   getCityDisplayName,
   getTreatmentClarificationPrompt,
   isReadyForClinicMatching,
+  isQuoteContactComplete,
   getClinicMatchingReadyReply,
   getEmptyMatchProcessReply,
   buildEmptyMatchCityEscalation,
@@ -607,6 +608,7 @@ export async function POST(
     }
     resolvedAgencyId = agencyId;
 
+    sessionContext.lastUserMessage = message;
     const conversationLocale = resolveAgencyConversationLocale({
       requestLanguage: requestBody.language,
       persistedLocale: readAgencyConversationLanguage(sessionContext),
@@ -700,6 +702,16 @@ export async function POST(
           const locale =
             agencyTurnLocale(cardPayload.locale, conversationLocale);
           const quoteCtx = cardResult.sessionContext;
+          if (!isQuoteContactComplete(quoteCtx)) {
+            const quoteIntake = evaluateFeelinHealthyIntake(quoteCtx);
+            return jsonResponse({
+              reply: getGroupIntakePrompt(quoteIntake, quoteCtx, locale),
+              type: "text",
+              sessionContext: quoteCtx,
+              showClinicCards: true,
+              shouldCreateNewLead: false,
+            }, { headers: CORS });
+          }
           const clinicIdsForQuote =
             cardResult.clinicIdsForQuote || getAgencySelectedClinicIds(quoteCtx);
           // Session id is correlation only — consent still verified in persistAgencyQuoteRequest.
@@ -1408,17 +1420,13 @@ export async function POST(
     ) {
       const intakeNow = evaluateFeelinHealthyIntake(ctx);
       if (!intakeNow.group1Complete) {
-        expectedIntakeSlot = "patientName";
+        expectedIntakeSlot = intakeNow.missingFieldsInCurrentGroup.includes("travelDate")
+          ? "travelDate"
+          : "patientName";
       } else if (!intakeNow.group2Complete) {
-        if (intakeNow.missingFieldsInCurrentGroup.includes("patientCountry")) {
-          expectedIntakeSlot = "patientCountry";
-        } else if (intakeNow.missingFieldsInCurrentGroup.includes("patientEmail")) {
-          expectedIntakeSlot = "email";
-        } else if (intakeNow.missingFieldsInCurrentGroup.includes("patientPhone")) {
-          expectedIntakeSlot = "phone";
-        }
-      } else if (!intakeNow.group3Complete) {
-        expectedIntakeSlot = "travelDate";
+        expectedIntakeSlot = intakeNow.missingFieldsInCurrentGroup.includes("patientName")
+          ? "patientName"
+          : "email";
       }
     }
 
@@ -3191,13 +3199,14 @@ export async function POST(
         parsed.intent === "pricing_question";
 
       // Pure clinic information Q&A must not force lead qualification mid-conversation.
-      if (!intakeStatus.allGroupsComplete && !clinicFactTurn && !newCtx.intakeInformationOnly) {
-        const groupPrompt =
-          !intakeStatus.group3Complete && intakeStatus.group1Complete && intakeStatus.group2Complete
-            ? currentLang === "tr"
-              ? `Seçiminiz kaydedildi: ${newCtx.selectedClinicName || "klinik"}. Tedavi için planladığınız seyahat tarihini paylaşabilir misiniz? Örnek: "10-19 Eylül".`
-              : `Noted — ${newCtx.selectedClinicName || "your selected clinic"} is confirmed. When are you planning to travel for treatment? For example: "10–19 September".`
-            : getGroupIntakePrompt(intakeStatus, newCtx, currentLang);
+      if (!intakeStatus.group2Complete && !clinicFactTurn && !newCtx.intakeInformationOnly) {
+        const groupPrompt = getGroupIntakePrompt(
+          { ...intakeStatus, currentGroup: 2, missingFieldsInCurrentGroup: intakeStatus.missingFieldsInCurrentGroup.length
+            ? intakeStatus.missingFieldsInCurrentGroup
+            : ["patientName", "patientEmail"] },
+          newCtx,
+          currentLang
+        );
         return jsonResponse({
           reply: groupPrompt,
           type: "text",
@@ -3653,6 +3662,20 @@ export async function POST(
 
     // --- SHOULD CREATE LEAD (only after clinic matching had its chance) ---
     if (parsed.shouldCreateLead && !leadAlreadyCreated) {
+      if (isFeelinHealthy && !isQuoteContactComplete(newCtx)) {
+        const quoteIntake = evaluateFeelinHealthyIntake(newCtx);
+        return jsonResponse({
+          reply: getGroupIntakePrompt(
+            { ...quoteIntake, currentGroup: 2 },
+            newCtx,
+            conversationLocale
+          ),
+          type: "text",
+          sessionContext: newCtx,
+          showClinicCards: true,
+          shouldCreateNewLead: false,
+        }, { headers: CORS });
+      }
       if (
         isFeelinHealthy &&
         isReadyForClinicMatching(newCtx).ready &&

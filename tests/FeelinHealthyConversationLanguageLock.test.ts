@@ -59,14 +59,14 @@ describe("FeelinHealthy conversation language lock", () => {
 
       const ctx =
         message === "Man"
-          ? { patientGender: "Erkek" }
+          ? { lastTreatmentCategory: "rhinoplasty" }
           : message === "Test Demo"
-            ? { patientGender: "Erkek", patientName: "Test Demo" }
-            : { patientGender: "Erkek", patientName: "Test Demo", patientAge: 35 };
+            ? { lastTreatmentCategory: "rhinoplasty", travelDate: "april" }
+            : { lastTreatmentCategory: "rhinoplasty", travelDate: "april", patientName: "Test Demo" };
       const prompt = getGroupIntakePrompt(evaluateFeelinHealthyIntake(ctx), ctx, locale);
       replies.push(prompt);
       expect(prompt).not.toMatch(/Teşekkür|adınızı|yaşınızı|cinsiyetinizi/i);
-      expect(prompt).toMatch(/Kunt u|Dank u|voornaam|leeftijd|e-mail/i);
+      expect(prompt).toMatch(/Kunt u|Dank u|reis|e-mail|voornaam/i);
     }
 
     expect(replies).toHaveLength(3);

@@ -83,34 +83,31 @@ describe("FeelinHealthy Group 1 intake regression", () => {
     });
   });
 
-  describe("Group 1 collects first name, surname, gender and age", () => {
-    it("asks for all four fields when nothing is known", () => {
-      const status = evaluateFeelinHealthyIntake({});
+  describe("Pre-match intake asks travel details, not identity", () => {
+    it("asks for the travel period when nothing is known", () => {
+      const status = evaluateFeelinHealthyIntake({ lastTreatmentCategory: "implant" });
       const promptTr = getGroupIntakePrompt(status, {}, "tr");
 
-      expect(promptTr).toContain("adınızı");
-      expect(promptTr).toContain("soyadınızı");
-      expect(promptTr).toContain("cinsiyetinizi");
-      expect(promptTr).toContain("yaşınızı");
+      expect(status.missingFieldsInCurrentGroup).toEqual(["travelDate"]);
+      expect(promptTr).toMatch(/seyahat/i);
+      expect(promptTr).not.toContain("cinsiyetinizi");
     });
 
-    it("still asks for age/gender when only the name is known", () => {
-      const ctx = { patientName: "Can Yılmaz" };
+    it("does not ask age or gender for implant treatment", () => {
+      const ctx = { lastTreatmentCategory: "implant", patientName: "Can Yılmaz" };
       const status = evaluateFeelinHealthyIntake(ctx);
       const promptTr = getGroupIntakePrompt(status, ctx, "tr");
 
       expect(status.currentGroup).toBe(1);
-      expect(promptTr).toContain("yaşınızı");
-      expect(promptTr).toContain("cinsiyetinizi");
+      expect(promptTr).toMatch(/seyahat/i);
+      expect(promptTr).not.toContain("yaşınızı");
       expect(promptTr).not.toContain("tek bir mesajda");
     });
 
-    it("asks for all four fields in English too", () => {
+    it("asks for the travel period in English too", () => {
       const promptEn = getGroupIntakePrompt(evaluateFeelinHealthyIntake({}), {}, "en");
-      expect(promptEn.toLowerCase()).toContain("first name");
-      expect(promptEn.toLowerCase()).toContain("surname");
-      expect(promptEn.toLowerCase()).toContain("gender");
-      expect(promptEn.toLowerCase()).toContain("age");
+      expect(promptEn.toLowerCase()).toContain("travel");
+      expect(promptEn.toLowerCase()).not.toContain("gender");
     });
 
     it("never asks for a budget", () => {
@@ -119,30 +116,35 @@ describe("FeelinHealthy Group 1 intake regression", () => {
       expect(promptTr.toLowerCase()).not.toContain("budget");
     });
 
-    it("treats a lone first name as incomplete", () => {
-      const status = evaluateFeelinHealthyIntake({ patientName: "Alper" });
-      expect(status.group1Complete).toBe(false);
+    it("treats a lone first name as incomplete quote contact", () => {
+      const status = evaluateFeelinHealthyIntake({
+        lastTreatmentCategory: "implant",
+        travelDate: "Ekim 2026",
+        patientName: "Alper",
+      });
+      expect(status.group2Complete).toBe(false);
       expect(status.missingFieldsInCurrentGroup).toContain("patientName");
     });
 
-    it("accepts a first name and surname supplied separately", () => {
+    it("accepts a first name and surname supplied separately for quote contact", () => {
       const status = evaluateFeelinHealthyIntake({
+        lastTreatmentCategory: "implant",
+        travelDate: "Ekim 2026",
         firstName: "Alper",
         lastName: "Yılmaz",
-        patientAge: 27,
-        patientGender: "male",
+        patientEmail: "alper@example.com",
       });
       expect(status.group1Complete).toBe(true);
+      expect(status.group2Complete).toBe(true);
     });
 
     it("does not treat a treatment request stored as a name as a complete name", () => {
-      // Defence in depth: even if legacy session data carries this value, the
-      // group cannot complete without age and gender.
       const status = evaluateFeelinHealthyIntake({
+        lastTreatmentCategory: "implant",
+        travelDate: "Ekim 2026",
         patientName: "implant yaptırmak istiyorum",
       });
-      expect(status.group1Complete).toBe(false);
-      expect(status.currentGroup).toBe(1);
+      expect(status.group2Complete).toBe(false);
     });
   });
 
@@ -158,12 +160,10 @@ describe("FeelinHealthy Group 1 intake regression", () => {
       expect(extracted.patientGender).toBe(gender);
     });
 
-    it("completes Group 1 from one combined message", () => {
+    it("parses a combined identity message without requiring it before clinics", () => {
       const extracted = extract("Can Yılmaz, Erkek, 27");
-      const status = evaluateFeelinHealthyIntake(extracted);
-
-      expect(status.group1Complete).toBe(true);
-      expect(status.currentGroup).toBe(2);
+      expect(extracted.patientName).toBe("Can Yılmaz");
+      expect(extracted.patientAge).toBe(27);
     });
 
     it("accepts an explicitly introduced name", () => {
@@ -187,9 +187,9 @@ describe("FeelinHealthy Group 1 intake regression", () => {
       expect(extractDuringGroup1("Can Yılmaz").patientName).toBe("Can Yılmaz");
     });
 
-    it("asks the extractor for a name only while Group 1 is open", () => {
+    it("asks the extractor for travel date before quote contact", () => {
       expect(routeSource).toContain("let expectedIntakeSlot");
-      expect(routeSource).toContain('expectedIntakeSlot = "patientName"');
+      expect(routeSource).toContain('expectedIntakeSlot = intakeNow.missingFieldsInCurrentGroup.includes("travelDate")');
       expect(routeSource).toContain("shouldAllowLlmAssistForIntakeGate");
     });
   });
@@ -206,29 +206,22 @@ describe("FeelinHealthy Group 1 intake regression", () => {
       expect(routeSource).toContain("istanbul_side");
     });
 
-    it("keeps Group 2 and Group 3 field sets unchanged", () => {
+    it("keeps quote contact as name plus email, with phone optional", () => {
       const group2 = evaluateFeelinHealthyIntake({
-        patientName: "Can Yılmaz",
-        patientAge: 27,
-        patientGender: "male",
+        lastTreatmentCategory: "implant",
+        travelDate: "Ekim 2026",
       });
       expect(group2.currentGroup).toBe(2);
-      expect(group2.missingFieldsInCurrentGroup).toEqual([
-        "patientEmail",
-        "patientPhone",
-        "patientCountry",
-      ]);
+      expect(group2.missingFieldsInCurrentGroup).toEqual(["patientName", "patientEmail"]);
 
-      const group3 = evaluateFeelinHealthyIntake({
+      const complete = evaluateFeelinHealthyIntake({
+        lastTreatmentCategory: "implant",
+        travelDate: "Ekim 2026",
         patientName: "Can Yılmaz",
-        patientAge: 27,
-        patientGender: "male",
         patientEmail: "a@b.com",
-        patientPhone: "+905551112233",
-        patientCountry: "Türkiye",
       });
-      expect(group3.currentGroup).toBe(3);
-      expect(group3.missingFieldsInCurrentGroup).toEqual(["travelDate"]);
+      expect(complete.currentGroup).toBe("completed");
+      expect(complete.group3Complete).toBe(true);
     });
   });
 });

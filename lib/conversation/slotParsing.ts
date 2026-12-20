@@ -603,9 +603,12 @@ export function looksLikeRequestPhrase(segment: string): boolean {
 /* ── Phone ─────────────────────────────────────────────────────────────── */
 
 function typedPhone(raw: string): string | null {
+  // Mixed answers such as "35. Email …, phone +44 7700 900123" must still yield the number.
+  const embeddedIntl = raw.match(/\+\d[\d\s().-]{7,}\d/);
+  const phoneSource = embeddedIntl ? embeddedIntl[0] : raw;
   // Explicit country code → strict E.164 (accepts +221 / +44 / +49 / +90, rejects invalid).
-  if (/\+\d/.test(raw)) {
-    const intl = normalizeToE164(raw);
+  if (/\+\d/.test(phoneSource)) {
+    const intl = normalizeToE164(phoneSource);
     return intl.ok ? intl.e164 : null;
   }
 

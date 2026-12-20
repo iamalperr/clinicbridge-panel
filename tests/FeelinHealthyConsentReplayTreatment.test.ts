@@ -85,7 +85,7 @@ describe("FeelinHealthy: remember first command after KVKK consent", () => {
     });
     expect(composed.prompt).toMatch(/not ettim/i);
     expect(composed.prompt).not.toMatch(/Hangi tedavi için destek istiyorsunuz/i);
-    expect(composed.prompt).toMatch(/Adınızı|soyadınızı/i);
+    expect(composed.prompt).toMatch(/seyahat/i);
   });
 
   it("route recovers pending health command after consent and forces hard-gate", () => {
