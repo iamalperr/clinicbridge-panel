@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
+import { slugifyClinicName } from "@/lib/agency/profileLink";
 import { PrivacyConsentCard } from "@/components/chat/PrivacyConsentCard";
 import { IstanbulSideClarificationCard } from "@/components/chat/IstanbulSideClarificationCard";
 import { CitySelectionCard } from "@/components/chat/CitySelectionCard";
@@ -563,7 +564,7 @@ export default function AgencyDemoPage() {
           const mapped: DemoClinic[] = data.clinics.map((c: any) => ({
             id: c.id,
             name: c.clinicName,
-            clinicSlug: c.clinicSlug || c.clinicName?.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/-+$/g, "") || c.id,
+            clinicSlug: c.clinicSlug || slugifyClinicName(c.clinicName) || c.id,
             type: { tr: c.category || c.clinicType || "", en: c.category || c.clinicType || "" },
             location: c.location ? `${c.location.city}, ${c.location.country}` : "",
             rating: c.rating || 4.8,

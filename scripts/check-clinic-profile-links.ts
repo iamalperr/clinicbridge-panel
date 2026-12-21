@@ -2,7 +2,10 @@ import * as admin from "firebase-admin";
 import * as path from "path";
 import * as dotenv from "dotenv";
 import * as fs from "fs";
-import { canonicalFeelinHealthyProfileUrl } from "../lib/agency/profileLink";
+import {
+  preferredClinicProfileCheckUrl,
+  repairedClinicProfileUrl,
+} from "../lib/agency/profileLink";
 
 const envLocal = path.resolve(process.cwd(), ".env.local");
 if (fs.existsSync(envLocal)) dotenv.config({ path: envLocal });
@@ -25,6 +28,7 @@ if (!admin.apps.length) {
 const db = admin.firestore();
 const AGENCY_ID = process.env.FEELINHEALTHY_AGENCY_ID || "mFrKEjO9fNwUzbueW5rc";
 const APPLY = process.argv.includes("--apply");
+const FIX_URLS = process.argv.includes("--fix-urls");
 
 async function headStatus(url: string): Promise<number> {
   try {
@@ -42,14 +46,26 @@ async function headStatus(url: string): Promise<number> {
 async function main() {
   const snap = await db.collection("agencies").doc(AGENCY_ID).collection("clinics").get();
   const broken: Array<{ id: string; name: string; url: string; status: number }> = [];
+  const repairs: Array<{ id: string; name: string; from: string; to: string }> = [];
 
   for (const doc of snap.docs) {
     const data = doc.data();
-    const url = canonicalFeelinHealthyProfileUrl({
-      profileUrl: data.profileUrl,
-      clinicSlug: data.clinicSlug,
-      clinicName: data.clinicName,
-      id: doc.id,
+    const repairTo = FIX_URLS ? repairedClinicProfileUrl(data) : null;
+    if (repairTo) {
+      repairs.push({
+        id: doc.id,
+        name: data.clinicName || doc.id,
+        from: String(data.profileUrl || ""),
+        to: repairTo,
+      });
+      console.log(
+        `${APPLY ? "FIX" : "DRY"} ${data.clinicName || doc.id} ${data.profileUrl || "(empty)"} -> ${repairTo}`
+      );
+    }
+
+    const url = preferredClinicProfileCheckUrl({
+      ...data,
+      profileUrl: repairTo || data.profileUrl,
     });
     if (!url) {
       console.log(`NO_URL ${doc.id} ${data.clinicName || ""}`);
@@ -65,13 +81,15 @@ async function main() {
         profileLinkBroken: status === 404,
         updatedAt: new Date().toISOString(),
       };
-      if (!data.profileUrl && url) {
-        patch.profileUrl = url;
-      }
+      if (repairTo) patch.profileUrl = repairTo;
+      else if (!data.profileUrl && url) patch.profileUrl = url;
       await doc.ref.set(patch, { merge: true });
     }
   }
 
+  if (FIX_URLS) {
+    console.log(`\nprofileUrl repairs: ${repairs.length} apply=${APPLY}`);
+  }
   console.log("\n404 profile links:");
   if (broken.length === 0) console.log("(none)");
   for (const row of broken) console.log(`- ${row.name} ${row.url}`);

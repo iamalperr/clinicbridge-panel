@@ -58,7 +58,7 @@ import {
   sidePreferenceMismatchLabel,
 } from "@/lib/agency/clinicLocationMatch";
 import { guardMatchedPrices } from "@/lib/agency/priceDisplayGuard";
-import { visibleClinicProfileUrl } from "@/lib/agency/profileLink";
+import { slugifyClinicName, visibleClinicProfileUrl } from "@/lib/agency/profileLink";
 import { isMedicalAdviceQuestion, medicalAdviceHandoffReply } from "@/lib/agency/medicalAdviceGuard";
 import { readPartnerRefFromSearch } from "@/lib/agency/partnerRef";
 import {
@@ -3448,7 +3448,7 @@ export async function POST(
           return {
             clinicId: clinic.id,
             clinicName: clinic.clinicName,
-            clinicSlug: clinic.clinicSlug || clinic.clinicName?.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/-+$/g, "") || clinic.id,
+            clinicSlug: clinic.clinicSlug || slugifyClinicName(clinic.clinicName) || clinic.id,
             clinicType: formatClinicMatchCategoryLabel(
               clinic,
               parsed.treatmentCategory || getAgencyTreatmentContext(newCtx).category,
@@ -3501,7 +3501,7 @@ export async function POST(
         recommendations = scored.map(({ clinic, score, reason, matchedPrices }: any) => ({
           clinicId: clinic.id,
           clinicName: clinic.clinicName,
-          clinicSlug: clinic.clinicSlug || clinic.clinicName?.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/-+$/g, "") || clinic.id,
+          clinicSlug: clinic.clinicSlug || slugifyClinicName(clinic.clinicName) || clinic.id,
           clinicType: clinic.category || clinic.clinicType || "",
           location: clinic.location ? `${clinic.location.city || ""}, ${clinic.location.country || ""}`.replace(/^, |, $/g, "") : "",
           rating: clinic.rating || 0,

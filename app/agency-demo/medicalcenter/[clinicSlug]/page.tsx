@@ -14,6 +14,7 @@ import {
   loadQuotePrefill,
   markAgentQuoteSubmitted,
 } from "@/lib/agency/feelinhealthyQuotePrefill";
+import { slugifyClinicName } from "@/lib/agency/profileLink";
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // TYPES
@@ -287,7 +288,7 @@ export default function ClinicProfilePage() {
           if (data.clinics?.length > 0) {
             const mapped: ClinicProfile[] = data.clinics.map((c: any) => ({
               id: c.id, name: c.clinicName,
-              clinicSlug: c.clinicSlug || c.slug || c.clinicName?.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/-+$/g, "") || c.id,
+              clinicSlug: c.clinicSlug || c.slug || slugifyClinicName(c.clinicName) || c.id,
               type: { tr: c.clinicType || "", en: c.clinicType || "" },
               location: c.location ? `${c.location.city}, ${c.location.country}` : "",
               rating: c.rating || 4.8, reviews: c.reviewCount || 0, priceRange: "",
@@ -313,7 +314,7 @@ export default function ClinicProfilePage() {
               (c: ClinicProfile) =>
                 c.clinicSlug === slug ||
                 c.id === slug ||
-                c.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/-+$/g, "") === slug
+                slugifyClinicName(c.name) === slug
             );
             if (found) { setClinic(found); setLoading(false); return; }
           }
