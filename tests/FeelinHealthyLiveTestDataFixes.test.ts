@@ -61,6 +61,27 @@ describe("FeelinHealthy live-test data and settings fixes", () => {
     expect(
       formatClinicMatchCategoryLabel(
         {
+          clinicName: "Memorial Hospital",
+          treatmentCategories: [
+            "dental",
+            "hair_transplant",
+            "aesthetic_surgery",
+            "oncology",
+            "ivf",
+            "cardiology",
+            "check_up",
+            "eye_treatments",
+            "bone_marrow",
+            "stroke_rehab",
+          ],
+        },
+        null,
+        "tr"
+      )
+    ).toBe("Hastane · 10 branş");
+    expect(
+      formatClinicMatchCategoryLabel(
+        {
           facilityType: "hospital",
           treatmentCategories: [
             "hospital",

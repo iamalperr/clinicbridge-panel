@@ -32,6 +32,9 @@ describe("FeelinHealthy chat UI follows conversation language", () => {
   });
 
   it("updates the welcome copy in five languages", () => {
+    expect(pageSource).toContain("homepageCategoryLabel(tr, lang)");
+    expect(pageSource).not.toContain("homepageCategoryLabel(tr.slug");
+    expect(pageSource).toContain("visibleClinicProfileUrl(cl)");
     expect(pageSource).toContain("kriterlerinize uyan klinikleri birlikte bulalım");
     expect(pageSource).toContain("clinics that match your criteria together");
     expect(pageSource).toContain("klinieken die bij uw criteria passen");

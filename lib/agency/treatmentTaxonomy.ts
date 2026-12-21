@@ -273,9 +273,19 @@ function isHospitalFacility(facilityType: FacilityType | null): boolean {
   return facilityType === "hospital" || facilityType === "multi_specialty_hospital";
 }
 
+function clinicNameLooksLikeHospital(name?: unknown): boolean {
+  return /\b(hospital|hastane|hastanesi)\b/i.test(String(name || ""));
+}
+
 /** Card label prefers the requested category when the clinic actually offers it. */
 export function formatClinicMatchCategoryLabel(
-  clinic: { categories?: unknown; treatmentCategories?: unknown; facilityType?: unknown },
+  clinic: {
+    categories?: unknown;
+    treatmentCategories?: unknown;
+    facilityType?: unknown;
+    clinicName?: unknown;
+    name?: unknown;
+  },
   requestedCategory?: string | null,
   locale?: string | null
 ): string {
@@ -285,7 +295,10 @@ export function formatClinicMatchCategoryLabel(
   if (requested && requested !== "other" && cats.includes(requested)) {
     return formatCategoryLabel(requested, locale);
   }
-  if (isHospitalFacility(taxonomy.facilityType) && cats.length > 1) {
+  const hospitalLike =
+    isHospitalFacility(taxonomy.facilityType) ||
+    clinicNameLooksLikeHospital(clinic.clinicName || clinic.name);
+  if (hospitalLike && cats.length > 1) {
     return HOSPITAL_BRANCH_LABEL[localeOf(locale)](cats.length);
   }
   return formatCategoryLabel(cats[0] || "other", locale);

@@ -40,7 +40,9 @@ import {
   formatCategoryLabel,
   formatClinicMatchCategoryLabel,
   formatSubTreatmentLabel,
+  mapTreatmentText,
 } from "@/lib/agency/treatmentTaxonomy";
+import { visibleClinicProfileUrl } from "@/lib/agency/profileLink";
 
 const GUEST_CLINIC_LIMIT =
   FEELINHEALTHY_CONFIG.guestQuoteClinicSelectionLimit ||
@@ -235,6 +237,7 @@ interface ClinicData {
   id: string; clinicName: string; clinicType?: string;
   location: { city: string; country: string; address?: string };
   profileUrl?: string; website?: string;
+  profileLinkStatus?: number | null; profileLinkBroken?: boolean | null; showProfileLink?: boolean | null;
   supportedLanguages: string[]; treatmentCategories: string[];
   subTreatments?: string[];
   rating?: number; reviewCount?: number;
@@ -391,8 +394,20 @@ const WELCOME_COPY: Record<Lang, (name: string) => string> = {
   de: (name) => `Hallo! 👋 Ich bin Ihr ${name} KI-Assistent. Beschreiben Sie Ihren Behandlungswunsch, dann finden wir gemeinsam Kliniken, die zu Ihren Kriterien passen.`,
 };
 
-function homepageCategoryLabel(raw: string, lang: Lang): string {
-  return formatSubTreatmentLabel(raw, lang) || formatCategoryLabel(raw, lang);
+function homepageCategoryLabel(
+  treatment: { category?: string | null; name?: string | null; slug?: string | null },
+  lang: Lang
+): string {
+  const candidates = [treatment.category, treatment.name, treatment.slug].filter(
+    (value): value is string => Boolean(value && String(value).trim())
+  );
+  for (const candidate of candidates) {
+    const sub = formatSubTreatmentLabel(candidate, lang);
+    if (sub) return sub;
+    const mapped = mapTreatmentText(candidate);
+    if (mapped.category && mapped.category !== "other") return formatCategoryLabel(mapped.category, lang);
+  }
+  return formatCategoryLabel(candidates[0] || "", lang);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -2116,7 +2131,7 @@ export default function FeelinHealthyLive() {
                     <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
                       <div style={{ width: 52, height: 52, borderRadius: 14, background: `${color}14`, display: "flex", alignItems: "center", justifyContent: "center" }}><Icon size={24} color={color} /></div>
                       <div style={{ flex: 1 }}>
-                        <h4 style={{ fontSize: 15, fontWeight: 700, color: C.navy }}>{homepageCategoryLabel(tr.slug || tr.name || tr.category, lang)}</h4>
+                        <h4 style={{ fontSize: 15, fontWeight: 700, color: C.navy }}>{homepageCategoryLabel(tr, lang)}</h4>
                       </div>
                       <ChevronRight size={18} color={C.textMuted} />
                     </div>
@@ -2134,7 +2149,7 @@ export default function FeelinHealthyLive() {
                     <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
                       <div style={{ width: 52, height: 52, borderRadius: 14, background: `${color}14`, display: "flex", alignItems: "center", justifyContent: "center" }}><Icon size={24} color={color} /></div>
                       <div style={{ flex: 1 }}>
-                        <h4 style={{ fontSize: 15, fontWeight: 700, color: C.navy }}>{homepageCategoryLabel(cat, lang)}</h4>
+                        <h4 style={{ fontSize: 15, fontWeight: 700, color: C.navy }}>{homepageCategoryLabel({ category: cat }, lang)}</h4>
                       </div>
                     </div>
                   </div>
@@ -2158,6 +2173,7 @@ export default function FeelinHealthyLive() {
               const primaryCategory = clinicMatchingCategories(cl)[0] || "other";
               const catColor = CATEGORY_COLORS[primaryCategory] || C.primary;
               const categoryLabel = formatClinicMatchCategoryLabel(cl, null, lang);
+              const profileUrl = visibleClinicProfileUrl(cl);
               return (
                 <div key={cl.id} className="ch" style={{ background: C.white, borderRadius: 16, border: `1px solid ${C.border}`, overflow: "hidden" }}>
                   <div style={{ height: 64, background: `linear-gradient(135deg, ${catColor}, ${catColor}cc)`, display: "flex", alignItems: "flex-end", padding: "0 16px 10px" }}>
@@ -2194,8 +2210,8 @@ export default function FeelinHealthyLive() {
                     </div>
                     <div style={{ display: "flex", gap: 6 }}>
                       <button className="btn" onClick={() => openLead(cl)} style={{ flex: 1, padding: "9px 0", borderRadius: 8, background: C.primary, color: "#fff", fontSize: 12.5, fontWeight: 700 }}>{t("rec.quote")}</button>
-                      {showProfile && cl.profileUrl && (
-                        <a href={cl.profileUrl} target="_blank" rel="noopener noreferrer" className="btn" style={{ padding: "9px 12px", borderRadius: 8, background: C.bg, color: C.textSec, fontSize: 12, fontWeight: 600, border: `1px solid ${C.border}`, textDecoration: "none", display: "flex", alignItems: "center", gap: 3 }}>
+                      {showProfile && profileUrl && (
+                        <a href={profileUrl} target="_blank" rel="noopener noreferrer" className="btn" style={{ padding: "9px 12px", borderRadius: 8, background: C.bg, color: C.textSec, fontSize: 12, fontWeight: 600, border: `1px solid ${C.border}`, textDecoration: "none", display: "flex", alignItems: "center", gap: 3 }}>
                           <ExternalLink size={12} /> {t("rec.profile")}
                         </a>
                       )}
