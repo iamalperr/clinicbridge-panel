@@ -45,16 +45,16 @@ describe("FeelinHealthy lead completion after clinic selection", () => {
     expect(selected.lastRecommendedClinicIds?.length).toBeGreaterThan(0);
   });
 
-  it("marks intake complete only after travel date is present", () => {
+  it("marks pre-match intake complete only after travel date is present", () => {
     const before = evaluateFeelinHealthyIntake(baseIntake);
-    expect(before.group3Complete).toBe(false);
-    expect(before.allGroupsComplete).toBe(false);
+    expect(before.group1Complete).toBe(false);
+    expect(before.missingFieldsInCurrentGroup).toContain("travelDate");
 
     const after = evaluateFeelinHealthyIntake({
       ...baseIntake,
       travelDate: "10-19 Eylül",
     });
-    expect(after.group3Complete).toBe(true);
+    expect(after.group1Complete).toBe(true);
     expect(after.allGroupsComplete).toBe(true);
   });
 

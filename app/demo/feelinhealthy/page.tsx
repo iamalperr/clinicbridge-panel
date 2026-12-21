@@ -35,14 +35,21 @@ import {
 } from "@/lib/agency/agencySessionState";
 import { resolveClientCatchFailure } from "@/lib/agency/patientFacingErrors";
 import { resolveAgencyBrand } from "@/lib/agency/resolveAgencyBrand";
-import { formatCategoryLabel, formatSubTreatmentLabel } from "@/lib/agency/treatmentTaxonomy";
+import {
+  clinicMatchingCategories,
+  formatCategoryLabel,
+  formatClinicMatchCategoryLabel,
+  formatSubTreatmentLabel,
+  mapTreatmentText,
+} from "@/lib/agency/treatmentTaxonomy";
+import { visibleClinicProfileUrl } from "@/lib/agency/profileLink";
 
 const GUEST_CLINIC_LIMIT =
   FEELINHEALTHY_CONFIG.guestQuoteClinicSelectionLimit ||
   FEELINHEALTHY_CONFIG.maxGuestClinics ||
   3;
 
-function demoChatCopy(lang: Lang, key: string, vars?: Record<string, string | number>): string {
+function demoChatCopy(chatLang: Lang, key: string, vars?: Record<string, string | number>): string {
   const packs: Record<Lang, Record<string, string>> = {
     tr: {
       proceedClinic: "Bu Klinikle Devam Et",
@@ -63,6 +70,11 @@ function demoChatCopy(lang: Lang, key: string, vars?: Record<string, string | nu
       emailPlaceholder: "E-posta adresiniz...",
       select: "Seç",
       moreDoctors: "+{count} hekim daha...",
+      send: "Gönder",
+      accept: "Kabul Ediyorum",
+      decline: "Reddediyorum",
+      yearsExp: "yıl deneyim",
+      removeSelection: "Seçimi Kaldır",
     },
     en: {
       proceedClinic: "Proceed with this Clinic",
@@ -83,6 +95,11 @@ function demoChatCopy(lang: Lang, key: string, vars?: Record<string, string | nu
       emailPlaceholder: "Your email address...",
       select: "Select",
       moreDoctors: "+{count} more doctors...",
+      send: "Send",
+      accept: "I Accept",
+      decline: "I Decline",
+      yearsExp: "yrs exp",
+      removeSelection: "Remove Selection",
     },
     nl: {
       proceedClinic: "Ga verder met deze kliniek",
@@ -103,6 +120,11 @@ function demoChatCopy(lang: Lang, key: string, vars?: Record<string, string | nu
       emailPlaceholder: "Uw e-mailadres...",
       select: "Selecteer",
       moreDoctors: "+{count} artsen meer...",
+      send: "Versturen",
+      accept: "Ik ga akkoord",
+      decline: "Ik weiger",
+      yearsExp: "jaar ervaring",
+      removeSelection: "Selectie verwijderen",
     },
     sv: {
       proceedClinic: "Fortsätt med den här kliniken",
@@ -123,6 +145,11 @@ function demoChatCopy(lang: Lang, key: string, vars?: Record<string, string | nu
       emailPlaceholder: "Din e-postadress...",
       select: "Välj",
       moreDoctors: "+{count} läkare till...",
+      send: "Skicka",
+      accept: "Jag godkänner",
+      decline: "Jag avböjer",
+      yearsExp: "års erfarenhet",
+      removeSelection: "Ta bort val",
     },
     de: {
       proceedClinic: "Mit dieser Klinik fortfahren",
@@ -143,9 +170,14 @@ function demoChatCopy(lang: Lang, key: string, vars?: Record<string, string | nu
       emailPlaceholder: "Ihre E-Mail-Adresse...",
       select: "Auswählen",
       moreDoctors: "+{count} weitere Ärzte...",
+      send: "Senden",
+      accept: "Ich stimme zu",
+      decline: "Ich lehne ab",
+      yearsExp: "Jahre Erfahrung",
+      removeSelection: "Auswahl entfernen",
     },
   };
-  let text = packs[lang]?.[key] || packs.en[key] || key;
+  let text = packs[chatLang]?.[key] || packs.en[key] || key;
   if (vars) {
     for (const [name, value] of Object.entries(vars)) {
       text = text.replace(`{${name}}`, String(value));
@@ -183,9 +215,15 @@ interface AgencyData {
   id: string; name: string; slug: string; domain: string;
   logo?: string; branding: { primaryColor: string; accentColor?: string };
   supportedLanguages: string[]; privacyUrl?: string;
-  treatmentCategories: string[]; contactEmail?: string;
+  treatmentCategories: string[]; contactEmail?: string; whatsapp?: string;
+  demoStats?: { satisfaction?: string | null; countries?: string | null; savings?: string | null };
   settings?: {
     maxClinicsPerTreatmentRequest?: number;
+    patientContactEmail?: string;
+    whatsapp?: string;
+    demoSatisfaction?: string;
+    demoCountries?: string;
+    demoSavings?: string;
   };
 }
 
@@ -199,12 +237,13 @@ interface ClinicData {
   id: string; clinicName: string; clinicType?: string;
   location: { city: string; country: string; address?: string };
   profileUrl?: string; website?: string;
+  profileLinkStatus?: number | null; profileLinkBroken?: boolean | null; showProfileLink?: boolean | null;
   supportedLanguages: string[]; treatmentCategories: string[];
   subTreatments?: string[];
   rating?: number; reviewCount?: number;
   status: string; priority: number;
   showInRecommendations?: boolean;
-  showPriceRange?: boolean; showProfileLink?: boolean;
+  showPriceRange?: boolean;
   shortDescription?: string;
 }
 
@@ -322,9 +361,54 @@ const TX: Record<Lang, Record<string, string>> = {
   nl: {},
   sv: {},
 };
-TX.de = { ...TX.en, "rec.title": "Kliniken, die zu Ihren Kriterien passen", "rec.sub": "Diese Kliniken entsprechen Ihren Kriterien. Sie können sie vergleichen und Angebote anfordern." };
-TX.nl = { ...TX.en, "rec.title": "Klinieken die bij uw criteria passen", "rec.sub": "Deze klinieken voldoen aan uw criteria. U kunt ze vergelijken en offertes aanvragen." };
-TX.sv = { ...TX.en, "rec.title": "Kliniker som matchar dina kriterier", "rec.sub": "De här klinikerna matchar dina kriterier. Du kan jämföra dem och begära offerter." };
+TX.de = {
+  ...TX.en,
+  "rec.title": "Kliniken, die zu Ihren Kriterien passen",
+  "rec.sub": "Diese Kliniken entsprechen Ihren Kriterien. Sie können sie vergleichen und Angebote anfordern.",
+  "cat.dental": "Zahnmedizin", "cat.hair_transplant": "Haartransplantation", "cat.aesthetic_surgery": "Ästhetische Chirurgie",
+  "cat.ivf": "IVF", "cat.check_up": "Check-up", "cat.eye_treatments": "Augenheilkunde",
+  "cat.oncology": "Onkologie", "cat.cardiology": "Kardiologie", "cat.other": "Sonstiges",
+};
+TX.nl = {
+  ...TX.en,
+  "rec.title": "Klinieken die bij uw criteria passen",
+  "rec.sub": "Deze klinieken voldoen aan uw criteria. U kunt ze vergelijken en offertes aanvragen.",
+  "cat.dental": "Tandheelkunde", "cat.hair_transplant": "Haartransplantatie", "cat.aesthetic_surgery": "Esthetische chirurgie",
+  "cat.ivf": "IVF", "cat.check_up": "Check-up", "cat.eye_treatments": "Oogheelkunde",
+  "cat.oncology": "Oncologie", "cat.cardiology": "Cardiologie", "cat.other": "Overig",
+};
+TX.sv = {
+  ...TX.en,
+  "rec.title": "Kliniker som matchar dina kriterier",
+  "rec.sub": "De här klinikerna matchar dina kriterier. Du kan jämföra dem och begära offerter.",
+  "cat.dental": "Tandvård", "cat.hair_transplant": "Hårtransplantation", "cat.aesthetic_surgery": "Estetisk kirurgi",
+  "cat.ivf": "IVF", "cat.check_up": "Hälsokontroll", "cat.eye_treatments": "Ögonvård",
+  "cat.oncology": "Onkologi", "cat.cardiology": "Kardiologi", "cat.other": "Övrigt",
+};
+
+const WELCOME_COPY: Record<Lang, (name: string) => string> = {
+  tr: (name) => `Merhaba! 👋 Ben ${name} AI asistanınızım. Tedavi ihtiyacınızı yazın; kriterlerinize uyan klinikleri birlikte bulalım.`,
+  en: (name) => `Hello! 👋 I'm your ${name} AI assistant. Tell me your treatment need and we'll find clinics that match your criteria together.`,
+  nl: (name) => `Hallo! 👋 Ik ben uw ${name} AI-assistent. Beschrijf uw behandeling, dan zoeken we samen klinieken die bij uw criteria passen.`,
+  sv: (name) => `Hej! 👋 Jag är din ${name} AI-assistent. Beskriv ditt behandlingsbehov så hittar vi tillsammans kliniker som matchar dina kriterier.`,
+  de: (name) => `Hallo! 👋 Ich bin Ihr ${name} KI-Assistent. Beschreiben Sie Ihren Behandlungswunsch, dann finden wir gemeinsam Kliniken, die zu Ihren Kriterien passen.`,
+};
+
+function homepageCategoryLabel(
+  treatment: { category?: string | null; name?: string | null; slug?: string | null },
+  lang: Lang
+): string {
+  const candidates = [treatment.category, treatment.name, treatment.slug].filter(
+    (value): value is string => Boolean(value && String(value).trim())
+  );
+  for (const candidate of candidates) {
+    const sub = formatSubTreatmentLabel(candidate, lang);
+    if (sub) return sub;
+    const mapped = mapTreatmentText(candidate);
+    if (mapped.category && mapped.category !== "other") return formatCategoryLabel(mapped.category, lang);
+  }
+  return formatCategoryLabel(candidates[0] || "", lang);
+}
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // KEYWORD MATCHING
@@ -507,6 +591,13 @@ export default function FeelinHealthyLive() {
     };
   });
   // Always send the latest backend session — avoids stale React closures on rapid widget clicks.
+  const requestLanguage = () =>
+    String(
+      (sessionCtxRef.current as { conversationLanguage?: string; language?: string } | null)
+        ?.conversationLanguage ||
+        (sessionCtxRef.current as { language?: string } | null)?.language ||
+        lang
+    );
   const sessionCtxRef = useRef(sessionCtx);
   useEffect(() => {
     sessionCtxRef.current = sessionCtx;
@@ -635,6 +726,18 @@ export default function FeelinHealthyLive() {
 
   const chatEnd = useRef<HTMLDivElement>(null);
   const t = (k: string) => TX[lang]?.[k] || TX.en[k] || k;
+  const chatLang = ((): Lang => {
+    const locked = String(
+      (sessionCtx as { conversationLanguage?: string; language?: string } | null)?.conversationLanguage ||
+        ""
+    )
+      .toLowerCase()
+      .slice(0, 2);
+    if (locked === "tr" || locked === "en" || locked === "nl" || locked === "sv" || locked === "de") {
+      return locked;
+    }
+    return lang;
+  })();
 
   // Ids already reported, so a dropped card is logged once instead of on every render.
   const reportedInvalidClinics = useRef<Set<string>>(new Set());
@@ -814,7 +917,7 @@ export default function FeelinHealthyLive() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: bodyAction,
-          language: lang,
+          language: requestLanguage(),
           history: aiMsgs.slice(-10).map((m) => ({ role: m.role === "ai" ? "assistant" : "user", content: m.text })),
           sessionContext: sessionCtxRef.current,
           partnerRef: typeof window !== "undefined" ? (sessionCtxRef.current as any)?.partnerRef : undefined,
@@ -1029,8 +1132,8 @@ export default function FeelinHealthyLive() {
 
     const userDisplay =
       city === "undecided"
-        ? (lang === "tr" ? "Henüz karar vermedim" : "I’m not sure yet")
-        : (lang === "tr"
+        ? (chatLang === "tr" ? "Henüz karar vermedim" : "I’m not sure yet")
+        : (chatLang === "tr"
           ? `${city === "istanbul" ? "İstanbul" : city === "izmir" ? "İzmir" : city.charAt(0).toUpperCase() + city.slice(1)} tercih ediyorum`
           : `I prefer ${city.charAt(0).toUpperCase() + city.slice(1)}`);
 
@@ -1048,8 +1151,8 @@ export default function FeelinHealthyLive() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          action: { type: "select_treatment_city", city, value: city, optionId, locale: lang },
-          language: lang,
+          action: { type: "select_treatment_city", city, value: city, optionId, locale: chatLang },
+          language: requestLanguage(),
           history: aiMsgs.slice(-10).map((m) => ({ role: m.role === "ai" ? "assistant" : "user", content: m.text })),
           sessionContext: sessionCtxRef.current,
         }),
@@ -1090,11 +1193,11 @@ export default function FeelinHealthyLive() {
     setAiTyping(true);
 
     let userDisplay = "";
-    if (side === "european") userDisplay = lang === "tr" ? "İstanbul Avrupa Yakası" : "Istanbul European Side";
-    else if (side === "anatolian") userDisplay = lang === "tr" ? "İstanbul Anadolu Yakası" : "Istanbul Anatolian Side";
-    else if (side === "unsure") userDisplay = lang === "tr" ? "Emin Değilim, Bana Yardımcı Olun" : "Not Sure, Help Me Choose";
-    else if (actionType === "confirm") userDisplay = lang === "tr" ? "Evet, bu bölgedeki seçenekleri görmek istiyorum" : "Yes, show options in this location";
-    else userDisplay = lang === "tr" ? "Farklı şehir seçeneklerini değerlendirmek istiyorum" : "I want to explore other cities";
+    if (side === "european") userDisplay = chatLang === "tr" ? "İstanbul Avrupa Yakası" : "Istanbul European Side";
+    else if (side === "anatolian") userDisplay = chatLang === "tr" ? "İstanbul Anadolu Yakası" : "Istanbul Anatolian Side";
+    else if (side === "unsure") userDisplay = chatLang === "tr" ? "Emin Değilim, Bana Yardımcı Olun" : "Not Sure, Help Me Choose";
+    else if (actionType === "confirm") userDisplay = chatLang === "tr" ? "Evet, bu bölgedeki seçenekleri görmek istiyorum" : "Yes, show options in this location";
+    else userDisplay = chatLang === "tr" ? "Farklı şehir seçeneklerini değerlendirmek istiyorum" : "I want to explore other cities";
 
     setAiMsgs((p) => [
       ...p.map((m) => (m.type === "side_clarification" || m.type === "side_clarification_single" || m.type === "branch_side_confirm")
@@ -1105,15 +1208,15 @@ export default function FeelinHealthyLive() {
 
     try {
       const actionPayload = actionType
-        ? { type: "branch_side_confirm", side, action: actionType, optionId, locale: lang }
-        : { type: "side_selection", side, optionId, locale: lang };
+        ? { type: "branch_side_confirm", side, action: actionType, optionId, locale: chatLang }
+        : { type: "side_selection", side, optionId, locale: chatLang };
 
       const res = await fetch(`/api/public/agency/${SLUG}/matching-chat`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: actionPayload,
-          language: lang,
+          language: requestLanguage(),
           history: aiMsgs.slice(-10).map((m) => ({ role: m.role === "ai" ? "assistant" : "user", content: m.text })),
           sessionContext: sessionCtxRef.current,
         }),
@@ -1155,8 +1258,8 @@ export default function FeelinHealthyLive() {
 
     // Add user's choice to the chat visually and mark previous consent cards as resolved
     const userChoice = status === "accept"
-      ? (lang === "tr" ? "Kabul Ediyorum" : lang === "nl" ? "Ik ga akkoord" : lang === "sv" ? "Jag godkänner" : lang === "de" ? "Ich stimme zu" : "I Accept")
-      : (lang === "tr" ? "Reddediyorum" : lang === "nl" ? "Ik weiger" : lang === "sv" ? "Jag avböjer" : lang === "de" ? "Ich lehne ab" : "I Decline");
+      ? demoChatCopy(chatLang, "accept")
+      : demoChatCopy(chatLang, "decline");
     setAiMsgs((p) => [
       ...p.map((m) => m.type === "consent_request" ? { ...m, type: "consent_request_resolved" } : m),
       { role: "user", text: userChoice }
@@ -1167,8 +1270,8 @@ export default function FeelinHealthyLive() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          action: { type: "privacy_consent_response", action: status, locale: lang },
-          language: lang,
+          action: { type: "privacy_consent_response", action: status, locale: chatLang },
+          language: requestLanguage(),
           history: aiMsgs.slice(-10).map((m) => ({ role: m.role === "ai" ? "assistant" : "user", content: m.text })),
           sessionContext: sessionCtxRef.current,
         }),
@@ -1214,8 +1317,8 @@ export default function FeelinHealthyLive() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          action: { type: "patient_email_submission", email, locale: lang },
-          language: lang,
+          action: { type: "patient_email_submission", email, locale: chatLang },
+          language: requestLanguage(),
           history: aiMsgs.slice(-10).map((m) => ({ role: m.role === "ai" ? "assistant" : "user", content: m.text })),
           sessionContext: sessionCtxRef.current,
         }),
@@ -1269,7 +1372,7 @@ export default function FeelinHealthyLive() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           message: msg,
-          language: lang,
+          language: requestLanguage(),
           history: aiMsgs.slice(-10).map((m) => ({ role: m.role === "ai" ? "assistant" : "user", content: m.text })),
           sessionContext: sessionCtxRef.current,
         }),
@@ -1422,15 +1525,28 @@ export default function FeelinHealthyLive() {
     );
   }
 
-  const welcomeMsg = (lang === "tr" ? aiCfg?.greetingMessageTR : aiCfg?.greetingMessageEN) || widgetCfg?.welcomeMessage || (lang === "tr"
-    ? `Merhaba! 👋 Ben ${agency.name} AI asistanınızım. Hangi tedaviyi arıyorsunuz?`
-    : `Hello! 👋 I'm your ${agency.name} AI assistant. What treatment are you looking for?`);
+  const storedWelcome = (lang === "tr" ? aiCfg?.greetingMessageTR : aiCfg?.greetingMessageEN) || widgetCfg?.welcomeMessage || "";
+  const welcomeMsg = /size en uygun klinikleri birlikte bulalım/i.test(storedWelcome) || !storedWelcome
+    ? WELCOME_COPY[lang](agency.name)
+    : storedWelcome;
 
   const showPrice = matchingCfg?.showPriceRange === true && widgetCfg?.priceRangeEnabled !== false;
   const showProfile = matchingCfg?.showProfileLinks ?? true;
 
   // Unique categories from live clinics
-  const liveCategories = [...new Set(clinics.flatMap((c) => c.treatmentCategories || []))];
+  const liveCategories = [...new Set(clinics.flatMap((c) => clinicMatchingCategories(c)))];
+  const demoStats = [
+    { val: `${clinics.length}+`, label: t("stat.clinics"), icon: <Building2 size={20} /> },
+    agency?.demoStats?.satisfaction || agency?.settings?.demoSatisfaction
+      ? { val: String(agency?.demoStats?.satisfaction || agency?.settings?.demoSatisfaction), label: t("stat.satisfaction"), icon: <Star size={20} /> }
+      : null,
+    agency?.demoStats?.countries || agency?.settings?.demoCountries
+      ? { val: String(agency?.demoStats?.countries || agency?.settings?.demoCountries), label: t("stat.countries"), icon: <Globe2 size={20} /> }
+      : null,
+    agency?.demoStats?.savings || agency?.settings?.demoSavings
+      ? { val: String(agency?.demoStats?.savings || agency?.settings?.demoSavings), label: t("stat.savings"), icon: <TrendingUp size={20} /> }
+      : null,
+  ].filter(Boolean) as Array<{ val: string; label: string; icon: ReturnType<typeof Building2> }>;
 
   // ── RENDER ──
 
@@ -1513,13 +1629,8 @@ export default function FeelinHealthyLive() {
             <button className="btn" onClick={() => scrollTo("treatments")} style={{ padding: "14px 28px", borderRadius: 12, background: C.white, color: C.text, fontSize: 15, fontWeight: 600, border: `1px solid ${C.border}`, display: "flex", alignItems: "center", gap: 8 }}>{t("hero.cta2")} <ChevronRight size={16} /></button>
           </div>
         </div>
-        <div className="rg2 fu" style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 24, maxWidth: 800, margin: "64px auto 0" }}>
-          {[
-            { val: `${clinics.length}+`, label: t("stat.clinics"), icon: <Building2 size={20} /> },
-            { val: "98%", label: t("stat.satisfaction"), icon: <Star size={20} /> },
-            { val: "40+", label: t("stat.countries"), icon: <Globe2 size={20} /> },
-            { val: "70%", label: t("stat.savings"), icon: <TrendingUp size={20} /> },
-          ].map((s) => (
+        <div className="rg2 fu" style={{ display: "grid", gridTemplateColumns: `repeat(${Math.max(demoStats.length, 1)}, 1fr)`, gap: 24, maxWidth: 800, margin: "64px auto 0" }}>
+          {demoStats.map((s) => (
             <div key={s.label} style={{ textAlign: "center", padding: 16, borderRadius: 14, background: C.white, border: `1px solid ${C.border}` }}>
               <div style={{ color: C.primary, marginBottom: 8, display: "flex", justifyContent: "center" }}>{s.icon}</div>
               <p style={{ fontSize: 28, fontWeight: 900, color: C.navy }}>{s.val}</p>
@@ -1565,7 +1676,7 @@ export default function FeelinHealthyLive() {
                         boxShadow: "0 2px 8px rgba(0,0,0,0.03)"
                       }}>
                         <PrivacyConsentCard
-                          lang={lang}
+                          lang={chatLang}
                           agencyConfig={agency}
                           structuredConsent={m.consentStructured}
                           privacyNoticeUrl={m.privacyNoticeUrl}
@@ -1594,7 +1705,7 @@ export default function FeelinHealthyLive() {
                           title={m.citySelectionCard?.title}
                           message={m.text || m.citySelectionCard?.message}
                           options={m.citySelectionCard?.options || []}
-                          lang={lang}
+                          lang={chatLang}
                           isResolved={m.type === "city_selection_resolved"}
                           selectedOptionId={m.selectedCityOptionId}
                           disabled={aiTyping}
@@ -1620,7 +1731,7 @@ export default function FeelinHealthyLive() {
                           title={m.sideClarificationCard?.title}
                           message={m.text || m.sideClarificationCard?.message}
                           options={m.sideClarificationCard?.options || []}
-                          lang={lang}
+                          lang={chatLang}
                           isResolved={m.type === "side_clarification_resolved"}
                           selectedOptionId={m.selectedSideOptionId}
                           disabled={aiTyping}
@@ -1651,14 +1762,14 @@ export default function FeelinHealthyLive() {
                               {rec.matchScore > 0 && (
                                 <div style={{ background: C.primaryBg, border: `1px solid ${C.primaryBorder}`, borderRadius: 8, padding: "3px 8px", textAlign: "center" }}>
                                   <span style={{ fontSize: 14, fontWeight: 800, color: C.primary }}>{rec.matchScore}%</span>
-                                  <p style={{ fontSize: 8, color: C.primary, fontWeight: 600 }}>AI {demoChatCopy(lang, "aiMatch")}</p>
+                                  <p style={{ fontSize: 8, color: C.primary, fontWeight: 600 }}>AI {demoChatCopy(chatLang, "aiMatch")}</p>
                                 </div>
                               )}
                             </div>
                             {/* Prices */}
                             {showPrice && Array.isArray(rec.matchedPrices) && rec.matchedPrices.length > 0 && (
                               <div style={{ padding: "8px 14px", borderBottom: `1px solid ${C.border}` }}>
-                                <p style={{ fontSize: 10, fontWeight: 700, color: C.textMuted, textTransform: "uppercase", marginBottom: 4, letterSpacing: 0.5 }}>{demoChatCopy(lang, "estimatedPrices")}</p>
+                                <p style={{ fontSize: 10, fontWeight: 700, color: C.textMuted, textTransform: "uppercase", marginBottom: 4, letterSpacing: 0.5 }}>{demoChatCopy(chatLang, "estimatedPrices")}</p>
                                 {rec.matchedPrices.map((p: any, pi: number) => (
                                   <div key={pi} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "2px 0", fontSize: 12 }}>
                                     <span style={{ color: C.text }}>{p.subTreatmentName}</span>
@@ -1689,7 +1800,7 @@ export default function FeelinHealthyLive() {
                               return (
                                 <div style={{ padding: "10px 14px", borderBottom: `1px solid ${C.border}`, background: C.bg }}>
                                   <p style={{ fontSize: 11, fontWeight: 700, color: C.navy, marginBottom: 6 }}>
-                                    {demoChatCopy(lang, "relevantDoctors")}
+                                    {demoChatCopy(chatLang, "relevantDoctors")}
                                   </p>
                                   <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                                     {doctors.map((doc: any, di: number) => (
@@ -1702,10 +1813,10 @@ export default function FeelinHealthyLive() {
                                           </div>
                                         )}
                                         <div>
-                                          <p style={{ fontSize: 12, fontWeight: 700, color: C.text }}>{doc.title ? `${doc.title} ` : ""}{doc.fullName}</p>
+                                          <p style={{ fontSize: 12, fontWeight: 700, color: C.text }}>{[doc.title, doc.fullName].filter(Boolean).join(" ").replace(/\b(Dt|Dr|Op|Uzm|Prof|Doç)\.\s+\1\./gi, "$1.")}</p>
                                           <p style={{ fontSize: 10, color: C.textSec }}>
                                             {doc.specialty}
-                                            {doc.experienceYears ? (lang === "tr" ? ` • ${doc.experienceYears} yıl deneyim` : ` • ${doc.experienceYears} yrs exp`) : ""}
+                                            {doc.experienceYears ? ` • ${doc.experienceYears} ${demoChatCopy(chatLang, "yearsExp")}` : ""}
                                           </p>
                                         </div>
                                       </div>
@@ -1713,7 +1824,7 @@ export default function FeelinHealthyLive() {
                                   </div>
                                   {remaining > 0 && (
                                     <p style={{ fontSize: 10, color: C.primary, marginTop: 6, fontWeight: 600, cursor: "pointer" }}>
-                                      {demoChatCopy(lang, "moreDoctors", { count: remaining })}
+                                      {demoChatCopy(chatLang, "moreDoctors", { count: remaining })}
                                     </p>
                                   )}
                                 </div>
@@ -1724,8 +1835,8 @@ export default function FeelinHealthyLive() {
                               {sessionCtx.clinicSelectionMode === "manual" && sessionCtx.clinicSelectionStatus !== "completed" ? (
                                 <div style={{ display: "flex", gap: 6 }}>
                                   {sessionCtx.selectedClinicIds?.includes(rec.clinicId || rec.id) ? (
-                                    <button onClick={() => sendSystemAction({ type: "clinic_selection_update", action: "deselect", clinicId: rec.clinicId || rec.id, clinicName: rec.clinicName, locale: lang })} style={{ flex: 1, padding: "8px 0", borderRadius: 6, fontSize: 12, fontWeight: 700, background: C.white, color: C.textSec, border: `1px solid ${C.border}`, cursor: "pointer" }}>
-                                      {lang === "tr" ? "Seçimi Kaldır" : "Remove Selection"}
+                                    <button onClick={() => sendSystemAction({ type: "clinic_selection_update", action: "deselect", clinicId: rec.clinicId || rec.id, clinicName: rec.clinicName, locale: chatLang })} style={{ flex: 1, padding: "8px 0", borderRadius: 6, fontSize: 12, fontWeight: 700, background: C.white, color: C.textSec, border: `1px solid ${C.border}`, cursor: "pointer" }}>
+                                      {demoChatCopy(chatLang, "removeSelection")}
                                     </button>
                                   ) : (
                                     <button onClick={() => {
@@ -1733,10 +1844,10 @@ export default function FeelinHealthyLive() {
                                       if (sessionCtx.selectedClinicIds && sessionCtx.selectedClinicIds.length >= max) {
                                         setShowMaxClinicsModal(true);
                                       } else {
-                                        sendSystemAction({ type: "clinic_selection_update", action: "select", clinicId: rec.clinicId || rec.id, clinicName: rec.clinicName, locale: lang });
+                                        sendSystemAction({ type: "clinic_selection_update", action: "select", clinicId: rec.clinicId || rec.id, clinicName: rec.clinicName, locale: chatLang });
                                       }
                                     }} disabled={aiTyping} style={{ flex: 1, padding: "8px 0", borderRadius: 6, fontSize: 12, fontWeight: 700, background: `linear-gradient(135deg, ${C.primary}, ${C.navy})`, color: "#fff", border: "none", cursor: aiTyping ? "not-allowed" : "pointer", opacity: aiTyping ? 0.6 : 1 }}>
-                                      {demoChatCopy(lang, "select")}
+                                      {demoChatCopy(chatLang, "select")}
                                     </button>
                                   )}
                                 </div>
@@ -1754,12 +1865,12 @@ export default function FeelinHealthyLive() {
                                       clinicId,
                                       clinicName: rec.clinicName || rec.name,
                                       clinicSlug: rec.clinicSlug || rec.slug,
-                                      locale: lang,
+                                      locale: chatLang,
                                     });
                                   }}
                                   style={{ width: "100%", padding: "8px 0", borderRadius: 6, fontSize: 12, fontWeight: 700, background: `linear-gradient(135deg, ${C.primary}, ${C.navy})`, color: "#fff", border: "none", cursor: aiTyping ? "not-allowed" : "pointer", opacity: aiTyping ? 0.6 : 1 }}
                                 >
-                                  {demoChatCopy(lang, "proceedClinic")}
+                                  {demoChatCopy(chatLang, "proceedClinic")}
                                 </button>
                               )}
                               <button
@@ -1773,7 +1884,7 @@ export default function FeelinHealthyLive() {
                                     clinicId,
                                     clinicName: rec.clinicName || rec.name,
                                     clinicSlug: rec.clinicSlug || rec.slug,
-                                    locale: lang,
+                                    locale: chatLang,
                                   });
                                 }}
                                 style={{
@@ -1793,20 +1904,20 @@ export default function FeelinHealthyLive() {
                                 }}
                                 title={
                                   isQuoteRequestLocked(sessionCtx)
-                                    ? demoChatCopy(lang, "quoteLocked")
+                                    ? demoChatCopy(chatLang, "quoteLocked")
                                     : undefined
                                 }
                               >
                                 {isQuoteRequestLocked(sessionCtx)
-                                  ? demoChatCopy(lang, "quoteSent")
-                                  : demoChatCopy(lang, "requestQuote")}
+                                  ? demoChatCopy(chatLang, "quoteSent")
+                                  : demoChatCopy(chatLang, "requestQuote")}
                               </button>
                             </div>
                           </div>
                         ))}
-                        {(m.type === "clinic_recommendations" || m.type === "clinic_answer") && (
+                        {showPrice && (m.type === "clinic_recommendations" || m.type === "clinic_answer") && (
                           <p style={{ fontSize: 10, color: C.textMuted, textAlign: "center", fontStyle: "italic" }}>
-                            {demoChatCopy(lang, "pricesNote")}
+                            {demoChatCopy(chatLang, "pricesNote")}
                           </p>
                         )}
 
@@ -1815,7 +1926,7 @@ export default function FeelinHealthyLive() {
                           !isQuoteRequestLocked(sessionCtx) && (
                           <div style={{ marginTop: 12, padding: "12px", background: C.primaryBg, borderRadius: 12, border: `1px solid ${C.primaryBorder}` }}>
                             <p style={{ fontSize: 12, color: C.navy, fontWeight: 600, marginBottom: 8, textAlign: "center" }}>
-                              {demoChatCopy(lang, "proceed", { limit: GUEST_CLINIC_LIMIT })}
+                              {demoChatCopy(chatLang, "proceed", { limit: GUEST_CLINIC_LIMIT })}
                             </p>
                             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                               <button
@@ -1827,31 +1938,31 @@ export default function FeelinHealthyLive() {
                                     type: "clinic_selection_mode",
                                     mode: "automatic",
                                     recommendedClinicIds,
-                                    locale: lang,
+                                    locale: chatLang,
                                   });
                                 }}
                                 style={{ width: "100%", padding: "10px", borderRadius: 8, fontSize: 13, fontWeight: 700, background: sessionCtx.clinicSelectionMode === "automatic" ? `linear-gradient(135deg, ${C.primary}, ${C.navy})` : C.white, color: sessionCtx.clinicSelectionMode === "automatic" ? "#fff" : C.primary, border: `1px solid ${sessionCtx.clinicSelectionMode === "automatic" ? "transparent" : C.primary}`, cursor: "pointer" }}
                               >
-                                {demoChatCopy(lang, "offersAll")}
+                                {demoChatCopy(chatLang, "offersAll")}
                               </button>
                               <button
                                 onClick={() =>
                                   sendSystemAction({
                                     type: "clinic_selection_mode",
                                     mode: "manual",
-                                    locale: lang,
+                                    locale: chatLang,
                                   })
                                 }
                                 style={{ width: "100%", padding: "10px", borderRadius: 8, fontSize: 13, fontWeight: 700, background: sessionCtx.clinicSelectionMode === "manual" ? `linear-gradient(135deg, ${C.primary}, ${C.navy})` : C.white, color: sessionCtx.clinicSelectionMode === "manual" ? "#fff" : C.primary, border: `1px solid ${sessionCtx.clinicSelectionMode === "manual" ? "transparent" : C.primary}`, cursor: "pointer" }}
                               >
-                                {demoChatCopy(lang, "selectIndividually")}
+                                {demoChatCopy(chatLang, "selectIndividually")}
                               </button>
                             </div>
                             
                             {sessionCtx.clinicSelectionMode === "manual" && (
                               <div style={{ marginTop: 12, textAlign: "center" }}>
                                 <p style={{ fontSize: 13, color: C.text, fontWeight: 600, marginBottom: 8 }}>
-                                  {demoChatCopy(lang, "selectedClinics")}
+                                  {demoChatCopy(chatLang, "selectedClinics")}
                                   <span style={{ color: C.primary }}>{sessionCtx.selectedClinicIds?.length || 0} / {GUEST_CLINIC_LIMIT}</span>
                                 </p>
                                 {sessionCtx.selectedClinicIds && sessionCtx.selectedClinicIds.length > 0 && (
@@ -1863,12 +1974,12 @@ export default function FeelinHealthyLive() {
                                       sendSystemAction({
                                         type: "clinic_selection_complete",
                                         recommendedClinicIds,
-                                        locale: lang,
+                                        locale: chatLang,
                                       });
                                     }}
                                     style={{ width: "100%", padding: "10px", borderRadius: 8, fontSize: 13, fontWeight: 700, background: `linear-gradient(135deg, ${C.primary}, ${C.navy})`, color: "#fff", border: "none", cursor: "pointer" }}
                                   >
-                                    {demoChatCopy(lang, "completeSelection")}
+                                    {demoChatCopy(chatLang, "completeSelection")}
                                   </button>
                                 )}
                               </div>
@@ -1884,12 +1995,12 @@ export default function FeelinHealthyLive() {
                                     sendSystemAction({
                                       type: "clinic_selection_complete",
                                       recommendedClinicIds,
-                                      locale: lang,
+                                      locale: chatLang,
                                     });
                                   }}
                                   style={{ width: "100%", padding: "10px", borderRadius: 8, fontSize: 13, fontWeight: 700, background: `linear-gradient(135deg, ${C.primary}, ${C.navy})`, color: "#fff", border: "none", cursor: "pointer" }}
                                 >
-                                  {demoChatCopy(lang, "confirmSelection")}
+                                  {demoChatCopy(chatLang, "confirmSelection")}
                                 </button>
                               </div>
                             )}
@@ -1901,7 +2012,7 @@ export default function FeelinHealthyLive() {
                             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                               <Sparkles size={16} color="#16A34A" />
                               <span style={{ fontSize: 13, fontWeight: 700, color: "#166534" }}>
-                                {m.conversionData?.conversionMessage || (lang === "tr"
+                                {m.conversionData?.conversionMessage || (chatLang === "tr"
                                   ? `Tercihlerinize uygun ${m.additionalEligibleClinicCount || 1} sağlık kuruluşu daha bulunuyor.`
                                   : `There are ${m.additionalEligibleClinicCount || 1} more healthcare providers matching your preferences.`)}
                               </span>
@@ -1926,7 +2037,7 @@ export default function FeelinHealthyLive() {
                                 marginTop: 2
                               }}
                             >
-                              {m.conversionData?.ctaText || demoChatCopy(lang, "moreQuotes")} <ChevronRight size={14} />
+                              {m.conversionData?.ctaText || demoChatCopy(chatLang, "moreQuotes")} <ChevronRight size={14} />
                             </a>
                           </div>
                         )}
@@ -1938,7 +2049,7 @@ export default function FeelinHealthyLive() {
                         <div style={{ display: "flex", gap: 8 }}>
                           <input 
                             type="email" 
-                            placeholder={demoChatCopy(lang, "emailPlaceholder")} 
+                            placeholder={demoChatCopy(chatLang, "emailPlaceholder")} 
                             value={emailInput} 
                             onChange={(e) => setEmailInput(e.target.value)} 
                             style={{ flex: 1, padding: "10px", borderRadius: 8, border: `1px solid ${C.border}`, fontSize: 13, outline: "none" }}
@@ -1970,7 +2081,7 @@ export default function FeelinHealthyLive() {
                 <button className="btn" onClick={sendAi} disabled={aiTyping} style={{ padding: "0 24px", borderRadius: 12, background: `linear-gradient(135deg, ${C.primary}, ${C.navy})`, color: "#fff", fontWeight: 700, fontSize: 14, display: "flex", alignItems: "center", gap: 8, opacity: aiTyping ? 0.6 : 1, alignSelf: "flex-end", height: 48 }}>
                   <Send size={16} />{" "}
                   {sessionCtx.leadStage && sessionCtx.leadStage !== "discovery"
-                    ? (lang === "tr" ? "Gönder" : "Send")
+                    ? demoChatCopy(chatLang, "send")
                     : t("ai.send")}
                 </button>
               </div>
@@ -2020,7 +2131,7 @@ export default function FeelinHealthyLive() {
                     <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
                       <div style={{ width: 52, height: 52, borderRadius: 14, background: `${color}14`, display: "flex", alignItems: "center", justifyContent: "center" }}><Icon size={24} color={color} /></div>
                       <div style={{ flex: 1 }}>
-                        <h4 style={{ fontSize: 15, fontWeight: 700, color: C.navy }}>{tr.name}</h4>
+                        <h4 style={{ fontSize: 15, fontWeight: 700, color: C.navy }}>{homepageCategoryLabel(tr, lang)}</h4>
                       </div>
                       <ChevronRight size={18} color={C.textMuted} />
                     </div>
@@ -2038,7 +2149,7 @@ export default function FeelinHealthyLive() {
                     <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
                       <div style={{ width: 52, height: 52, borderRadius: 14, background: `${color}14`, display: "flex", alignItems: "center", justifyContent: "center" }}><Icon size={24} color={color} /></div>
                       <div style={{ flex: 1 }}>
-                        <h4 style={{ fontSize: 15, fontWeight: 700, color: C.navy }}>{t(`cat.${cat}`)}</h4>
+                        <h4 style={{ fontSize: 15, fontWeight: 700, color: C.navy }}>{homepageCategoryLabel({ category: cat }, lang)}</h4>
                       </div>
                     </div>
                   </div>
@@ -2059,12 +2170,15 @@ export default function FeelinHealthyLive() {
           <div className="rg" style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 24 }}>
             {clinics.map((cl) => {
               const price = getClinicPrice(cl.id);
-              const catColor = CATEGORY_COLORS[cl.treatmentCategories?.[0] || "other"] || C.primary;
+              const primaryCategory = clinicMatchingCategories(cl)[0] || "other";
+              const catColor = CATEGORY_COLORS[primaryCategory] || C.primary;
+              const categoryLabel = formatClinicMatchCategoryLabel(cl, null, lang);
+              const profileUrl = visibleClinicProfileUrl(cl);
               return (
                 <div key={cl.id} className="ch" style={{ background: C.white, borderRadius: 16, border: `1px solid ${C.border}`, overflow: "hidden" }}>
                   <div style={{ height: 64, background: `linear-gradient(135deg, ${catColor}, ${catColor}cc)`, display: "flex", alignItems: "flex-end", padding: "0 16px 10px" }}>
-                    {cl.treatmentCategories?.[0] && (
-                      <span style={{ fontSize: 11, fontWeight: 600, color: "rgba(255,255,255,.85)", background: "rgba(0,0,0,.2)", padding: "3px 8px", borderRadius: 6 }}>{formatCategoryLabel(cl.treatmentCategories[0], lang)}</span>
+                    {categoryLabel && (
+                      <span style={{ fontSize: 11, fontWeight: 600, color: "rgba(255,255,255,.85)", background: "rgba(0,0,0,.2)", padding: "3px 8px", borderRadius: 6 }}>{categoryLabel}</span>
                     )}
                   </div>
                   <div style={{ padding: "14px 20px" }}>
@@ -2096,8 +2210,8 @@ export default function FeelinHealthyLive() {
                     </div>
                     <div style={{ display: "flex", gap: 6 }}>
                       <button className="btn" onClick={() => openLead(cl)} style={{ flex: 1, padding: "9px 0", borderRadius: 8, background: C.primary, color: "#fff", fontSize: 12.5, fontWeight: 700 }}>{t("rec.quote")}</button>
-                      {showProfile && cl.profileUrl && (
-                        <a href={cl.profileUrl} target="_blank" rel="noopener noreferrer" className="btn" style={{ padding: "9px 12px", borderRadius: 8, background: C.bg, color: C.textSec, fontSize: 12, fontWeight: 600, border: `1px solid ${C.border}`, textDecoration: "none", display: "flex", alignItems: "center", gap: 3 }}>
+                      {showProfile && profileUrl && (
+                        <a href={profileUrl} target="_blank" rel="noopener noreferrer" className="btn" style={{ padding: "9px 12px", borderRadius: 8, background: C.bg, color: C.textSec, fontSize: 12, fontWeight: 600, border: `1px solid ${C.border}`, textDecoration: "none", display: "flex", alignItems: "center", gap: 3 }}>
                           <ExternalLink size={12} /> {t("rec.profile")}
                         </a>
                       )}
@@ -2115,10 +2229,10 @@ export default function FeelinHealthyLive() {
         <div style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 99999, padding: 20 }}>
           <div style={{ background: "#fff", padding: "24px", borderRadius: 16, maxWidth: 400, width: "100%", boxShadow: "0 20px 25px -5px rgba(0,0,0,0.1), 0 10px 10px -5px rgba(0,0,0,0.04)" }}>
             <h3 style={{ fontSize: 18, fontWeight: 800, color: C.navy, marginBottom: 12, textAlign: "center" }}>
-              {lang === "tr" ? "Limitine Ulaştınız" : "Limit Reached"}
+              {chatLang === "tr" ? "Limitine Ulaştınız" : "Limit Reached"}
             </h3>
             <p style={{ fontSize: 14, color: C.textSec, lineHeight: 1.5, textAlign: "center", marginBottom: 24 }}>
-              {lang === "tr" 
+              {chatLang === "tr" 
                 ? `Standart talep akışında aynı anda en fazla ${GUEST_CLINIC_LIMIT} klinik seçebilirsiniz. Daha fazla klinik seçeneğinin değerlendirilmesini isterseniz agency kayıt sayfası üzerinden genişletilmiş talep oluşturabilirsiniz.` 
                 : `You can select up to ${GUEST_CLINIC_LIMIT} clinics in the standard request flow. To be considered by more clinics, you can create an extended request through the agency registration page.`}
             </p>
@@ -2140,7 +2254,7 @@ export default function FeelinHealthyLive() {
                         agencyId: agency?.id,
                         leadId: leadId,
                         conversationId: sessionCtx.conversationId,
-                        locale: lang
+                        locale: chatLang
                       })
                     });
                     if (!res.ok) throw new Error("Failed to generate extended request");
@@ -2151,7 +2265,7 @@ export default function FeelinHealthyLive() {
 
                   } catch (err) {
                     console.error("Error generating extended request", err);
-                    alert(lang === "tr" ? "Şu an işleminizi gerçekleştiremiyoruz. Lütfen mevcut kliniklerinizle devam edin." : "We cannot process your request right now. Please continue with your current clinics.");
+                    alert(chatLang === "tr" ? "Şu an işleminizi gerçekleştiremiyoruz. Lütfen mevcut kliniklerinizle devam edin." : "We cannot process your request right now. Please continue with your current clinics.");
                   } finally {
                     setRequestMoreLoading(false);
                   }
@@ -2159,14 +2273,14 @@ export default function FeelinHealthyLive() {
                 disabled={requestMoreLoading}
                 style={{ width: "100%", padding: "12px", borderRadius: 8, fontSize: 14, fontWeight: 700, background: `linear-gradient(135deg, ${C.primary}, ${C.navy})`, color: "#fff", border: "none", cursor: requestMoreLoading ? "not-allowed" : "pointer", opacity: requestMoreLoading ? 0.7 : 1 }}
               >
-                {requestMoreLoading ? (lang === "tr" ? "Yükleniyor..." : "Loading...") : (lang === "tr" ? "Daha Fazla Klinik Seçeneği İste" : "Request More Clinic Options")}
+                {requestMoreLoading ? (chatLang === "tr" ? "Yükleniyor..." : "Loading...") : (chatLang === "tr" ? "Daha Fazla Klinik Seçeneği İste" : "Request More Clinic Options")}
               </button>
               <button 
                 onClick={() => setShowMaxClinicsModal(false)}
                 disabled={requestMoreLoading}
                 style={{ width: "100%", padding: "12px", borderRadius: 8, fontSize: 14, fontWeight: 700, background: C.white, color: C.textSec, border: `1px solid ${C.border}`, cursor: requestMoreLoading ? "not-allowed" : "pointer" }}
               >
-                {lang === "tr" ? "Mevcut 3 Klinikle Devam Et" : "Continue with the Current 3 Clinics"}
+                {chatLang === "tr" ? "Mevcut 3 Klinikle Devam Et" : "Continue with the Current 3 Clinics"}
               </button>
             </div>
           </div>
@@ -2200,6 +2314,7 @@ export default function FeelinHealthyLive() {
               <h4 style={{ fontSize: 14, fontWeight: 700, color: "#fff", marginBottom: 16 }}>{t("nav.contact")}</h4>
               <div style={{ display: "flex", flexDirection: "column", gap: 10, fontSize: 13 }}>
                 {agency.contactEmail && <div style={{ display: "flex", alignItems: "center", gap: 8 }}><Mail size={14} color={C.primaryLight} /> {agency.contactEmail}</div>}
+                {agency.whatsapp && <div style={{ display: "flex", alignItems: "center", gap: 8 }}><Phone size={14} color={C.primaryLight} /> {agency.whatsapp}</div>}
               </div>
             </div>
           </div>

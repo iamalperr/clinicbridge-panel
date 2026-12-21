@@ -49,6 +49,11 @@ export default function AgencySettingsPage() {
   const [privacyUrl, setPrivacyUrl] = useState("");
   const [languages, setLanguages] = useState<string[]>([]);
   const [categories, setCategories] = useState<TreatmentCategory[]>([]);
+  const [patientContactEmail, setPatientContactEmail] = useState("");
+  const [patientWhatsapp, setPatientWhatsapp] = useState("");
+  const [demoSatisfaction, setDemoSatisfaction] = useState("");
+  const [demoCountries, setDemoCountries] = useState("");
+  const [demoSavings, setDemoSavings] = useState("");
 
   // Quote notification settings (agency-level, not public)
   const [notifEnabled, setNotifEnabled] = useState(false);
@@ -73,6 +78,11 @@ export default function AgencySettingsPage() {
         setPrivacyUrl(a.privacyUrl || "");
         setLanguages(a.supportedLanguages || []);
         setCategories(a.treatmentCategories || []);
+        setPatientContactEmail(a.settings?.patientContactEmail || "");
+        setPatientWhatsapp(a.settings?.whatsapp || "");
+        setDemoSatisfaction(a.settings?.demoSatisfaction || "");
+        setDemoCountries(a.settings?.demoCountries || "");
+        setDemoSavings(a.settings?.demoSavings || "");
       }
       setLoading(false);
     });
@@ -159,8 +169,19 @@ export default function AgencySettingsPage() {
           quoteNotificationSettings,
           quoteNotificationEmails: quoteNotificationSettings.recipients,
           notificationEmail: quoteNotificationSettings.recipients[0],
+          patientContactEmail: patientContactEmail.trim() || undefined,
+          whatsapp: patientWhatsapp.trim() || undefined,
+          demoSatisfaction: demoSatisfaction.trim() || undefined,
+          demoCountries: demoCountries.trim() || undefined,
+          demoSavings: demoSavings.trim() || undefined,
         },
       });
+
+      await setDoc(
+        doc(db, "agencies", agencyId, "config", "widget"),
+        { supportedLanguages: languages, updatedAt: serverTimestamp() },
+        { merge: true }
+      );
 
       // Reflect normalized values in the form
       setNotifRecipientsText(emailsToTextarea(quoteNotificationSettings.recipients));
@@ -345,6 +366,56 @@ export default function AgencySettingsPage() {
           <p style={{ fontSize: 12, color: UI_COLORS.textMuted, marginTop: 6 }}>
             {t("portal.settings.privacyUrlDesc")}
           </p>
+        </SectionCard>
+
+        <SectionCard title={language === "tr" ? "Hasta iletişimi" : "Patient contact"}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            <p style={{ fontSize: 12.5, color: UI_COLORS.textMuted }}>
+              {language === "tr"
+                ? "Hastaya gösterilen iletişim bilgileri. Teklif bildirimi alıcılarından ayrıdır."
+                : "Shown to patients. Separate from quote notification recipients."}
+            </p>
+            <Input
+              label={language === "tr" ? "Hasta iletişim e-postası" : "Patient contact email"}
+              value={patientContactEmail}
+              onChange={(e) => setPatientContactEmail(e.target.value)}
+              placeholder="hello@agency.com"
+            />
+            <Input
+              label={language === "tr" ? "WhatsApp numarası" : "WhatsApp number"}
+              value={patientWhatsapp}
+              onChange={(e) => setPatientWhatsapp(e.target.value)}
+              placeholder="+90 5xx xxx xx xx"
+            />
+          </div>
+        </SectionCard>
+
+        <SectionCard title={language === "tr" ? "Demo istatistikleri" : "Demo statistics"}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            <p style={{ fontSize: 12.5, color: UI_COLORS.textMuted }}>
+              {language === "tr"
+                ? "Kaynaklı değer girilmezse demo sayfasında gizlenir. Klinik sayısı canlı veriden hesaplanır."
+                : "Leave blank to hide on the demo page. Clinic count is calculated from live data."}
+            </p>
+            <Input
+              label={language === "tr" ? "Hasta memnuniyeti" : "Patient satisfaction"}
+              value={demoSatisfaction}
+              onChange={(e) => setDemoSatisfaction(e.target.value)}
+              placeholder="98%"
+            />
+            <Input
+              label={language === "tr" ? "Ülke sayısı" : "Countries served"}
+              value={demoCountries}
+              onChange={(e) => setDemoCountries(e.target.value)}
+              placeholder="40+"
+            />
+            <Input
+              label={language === "tr" ? "Tasarruf" : "Savings"}
+              value={demoSavings}
+              onChange={(e) => setDemoSavings(e.target.value)}
+              placeholder="70%"
+            />
+          </div>
         </SectionCard>
 
         {/* Quote request notifications */}

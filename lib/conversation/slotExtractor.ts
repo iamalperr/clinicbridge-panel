@@ -38,7 +38,7 @@ import {
   type SlotOutcomes,
 } from "./slotParsing";
 
-export { looksLikeRequestPhrase } from "./slotParsing";
+export { looksLikeRequestPhrase, isPlausiblePatientFullName } from "./slotParsing";
 
 export interface ExtractSlotsOptions {
   /** Clinic hours used to read 12-hour-ambiguous clocks ("saat iki"). Omitted → literal 24h reading. */
@@ -1360,7 +1360,7 @@ export class SlotExtractor {
     // Pattern 3: Standalone number or number token in multi-field string
     const tokens = raw.split(/[\s\-–—,;\/]+/);
     for (const tok of tokens) {
-      const cleanTok = tok.trim();
+      const cleanTok = tok.trim().replace(/^[^\d]+|[^\d]+$/g, "");
       if (/^\d{1,3}$/.test(cleanTok)) {
         const val = parseInt(cleanTok, 10);
         if (val >= 1 && val <= 115) return val;

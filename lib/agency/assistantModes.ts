@@ -143,6 +143,7 @@ export function buildClinicCoordinatorSystemPrompt(params: {
   communicationRules?: string[];
   forbiddenClaims?: string[];
   languageMode?: string;
+  conversationLanguage?: string | null;
 }): string {
   const rules = (params.communicationRules || []).slice(0, 8).map((r, i) => `${i + 1}. ${r}`).join("\n");
   const forbidden = (params.forbiddenClaims || []).slice(0, 8).map((c) => `- ${c}`).join("\n");
@@ -191,7 +192,7 @@ ${params.customPrompt || "(none)"}
 3. showClinicCards must be false.
 4. Intent should usually be clinic_question | doctor_question | pricing_question | general | lead_capture | conversation_completed.
 5. Only if the patient explicitly asks for another clinic / alternatives / different city or treatment, set intent to "network_rediscovery".
-6. Language: follow the patient (${params.languageMode || "user_lang"}).
+6. Language: reply only in conversationLanguage=${params.conversationLanguage || params.languageMode || "user_lang"}. Short slot answers never change this language.
 7. No medical diagnosis. No result guarantees.
 8. NEVER claim that a quote request was sent/created/forwarded unless the backend already confirmed it. Do not invent success.
 

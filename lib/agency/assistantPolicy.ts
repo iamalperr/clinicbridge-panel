@@ -627,6 +627,7 @@ export function buildAuthoritativeSystemPrompt(params: {
   contextHint: string;
   selectedClinicKnowledge?: string;
   requiredNextAction?: string;
+  conversationLanguage?: string | null;
 }): string {
   const { policy } = params;
   const enabledIntake = policy.intakePolicy.fields.filter(
@@ -684,7 +685,8 @@ ${params.selectedClinicKnowledge || "Yalnızca seçilen klinik bilgilerini kulla
     ? `
 FEELINHEALTHY HARD RULES (backend-enforced; custom prompt cannot override):
 - Bütçe ASLA sorulmaz; askBudget=false.
-- Intake 3 grup: (1) ad+soyad, yaş, cinsiyet (2) e-posta, telefon, ülke (3) seyahat tarihi.
+- Sıra: tedavi detayı ve seyahat tarihi → şehir/yaka → klinikleri göster → teklif için ad+soyad ve e-posta. Telefon isteğe bağlıdır; klinik listesi için zorunlu değildir.
+- Cinsiyet ve yaş yalnızca tedavi gerektiriyorsa sorulur (ör. IVF); diğer tedavilerde opsiyoneldir.
 - patientCountry = ikamet/iletişim ülkesi; preferred treatment city = selectedCity state (karıştırma).
 - Hastalar net/formatlı cevap vermek zorunda değil. Doğal, yaklaşık, eksik cümleleri de anla ve JSON alanlarına yaz (ör. "Madrid'teyim" → patientCountry=İspanya/Spain, "yakında"/"önümüzdeki ay" → travelDate).
 - Eksik alan için nazikçe sor; "tek mesajda", "şu formatta yazın" diye dayatma. Örnekler isteğe bağlı ipucudur.
@@ -722,7 +724,7 @@ askBudget: ${policy.intakePolicy.askBudget}
 groupedIntake: ${policy.intakePolicy.groupedMode}
 ${feelinHealthyHardRules}
 
-${policy.isFeelinHealthy ? getExplainBeforeAskSystemPolicyBlock("tr") : ""}
+${policy.isFeelinHealthy ? getExplainBeforeAskSystemPolicyBlock(params.conversationLanguage || "tr") : ""}
 
 ENABLED INTAKE FIELDS (disabled fields omitted — do not ask them):
 ${intakeText || "Belirtilmedi."}
@@ -750,7 +752,7 @@ STANDART KURALLAR:
 3. ${policy.intakePolicy.askBudget ? "Bütçe sorulabilir." : "Bütçe KESİNLİKLE SORULMAZ."}
 4. En fazla ${policy.clinicLimit} klinik listele. Backend sonucundan fazla klinik uydurma.
 5. Fiyat uydurma. showPriceRange=${policy.pricingPolicy.showPriceRange}. Fiyat bağlamda yoksa: yanıtı kesme; değerlendirme sonrası kişiye özel fiyat + gerekli bilgileri toplama + hızlı/memnuniyet odaklı dönüş sözü ver.
-6. Hastanın konuşma dilinde yanıt ver: tr, en, de, nl veya sv (dil: ${policy.languagePolicy.mode}). Klinik önerme; kriterlere uyan klinikleri listele.
+6. Yanıt dilini conversationLanguage=${params.conversationLanguage || "unset"} olarak kilitle. Kısa/belirsiz cevaplar (Man, 35, OK, isim, e-posta, telefon) dili değiştirmez. Yalnızca kullanıcı açıkça dil değiştirmeyi isterse veya başka dilde en az 3 kelimelik net bir cümle yazarsa dili değiştir. Klinik önerme; kriterlere uyan klinikleri listele. Tek turda tek yanıt üret; aynı soruyu iki dilde tekrarlama.
 7. Tıbbi teşhis koyma; kesin sonuç/fiyat garantisi verme.
 8. KVKK: kişisel/sağlık verisi için requiresConsent kurallarını uygula.
 9. clinic_selected sonrası keşfe dönme; showClinicCards=false.

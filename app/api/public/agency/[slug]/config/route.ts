@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase-admin";
+import { agencySupportedLanguages } from "@/lib/agency/agencyPublicContact";
 
 export const dynamic = "force-dynamic";
 
@@ -40,6 +41,7 @@ export async function GET(
     }
 
     const agencyId = agencySnap.docs[0].id;
+    const agencyData = agencySnap.docs[0].data() || {};
     const configRef = adminDb.collection("agencies").doc(agencyId).collection("config");
 
     // Read matching config
@@ -69,7 +71,7 @@ export async function GET(
         welcomeMessage: widget.welcomeMessage || null,
         toneOfVoice: widget.toneOfVoice || "professional",
         defaultLanguage: widget.defaultLanguage || "en",
-        supportedLanguages: widget.supportedLanguages || ["en"],
+        supportedLanguages: agencySupportedLanguages(agencyData),
         widgetMode: widget.widgetMode || "matching_assistant",
         ctaOptions: widget.ctaOptions || [],
         openingMessage: widget.openingMessage || null,

@@ -89,33 +89,34 @@ describe("FeelinHealthy authoritative conversation state machine", () => {
     if (next.kind === "intake") expect(next.group).toBe(1);
   });
 
-  it("Test 4 – Complete Group 1 → Group 2 only", () => {
+  it("Test 4 – Travel date known → city, not quote contact", () => {
     const ctx = {
       quoteConsent: true,
       lastTreatmentCategory: "implant",
-      patientName: "Ada Yılmaz",
-      patientGender: "Kadın",
-      patientAge: 34,
+      travelDate: "2026-09-15",
     };
-    const next = resolveNextConversationAction(ctx, { locale: "tr", promptContext: ctx });
-    expect(next.kind).toBe("intake");
-    if (next.kind === "intake") expect(next.group).toBe(2);
+    const next = resolveNextConversationAction(ctx, {
+      availableClinics: dentalClinics,
+      locale: "tr",
+      promptContext: ctx,
+    });
+    expect(next.kind).toBe("ask_city");
   });
 
-  it("Test 5 – Complete Group 2 → Group 3 only", () => {
+  it("Test 5 – Quote contact is not required before matching", () => {
     const ctx = {
       quoteConsent: true,
       lastTreatmentCategory: "implant",
-      patientName: "Ada Yılmaz",
-      patientGender: "Kadın",
-      patientAge: 34,
-      patientEmail: "ada@example.com",
-      patientPhone: "+905551112233",
-      patientCountry: "Almanya",
+      travelDate: "2026-09-15",
+      selectedCity: "izmir",
+      locationSelectionConfirmed: true,
     };
-    const next = resolveNextConversationAction(ctx, { locale: "tr", promptContext: ctx });
-    expect(next.kind).toBe("intake");
-    if (next.kind === "intake") expect(next.group).toBe(3);
+    const next = resolveNextConversationAction(ctx, {
+      availableClinics: dentalClinics,
+      locale: "tr",
+      promptContext: ctx,
+    });
+    expect(next.kind).toBe("match_clinics");
   });
 
   it("Test 6 – Complete Group 3 with no city → city widget only", () => {
@@ -228,23 +229,18 @@ describe("FeelinHealthy authoritative conversation state machine", () => {
     expect(canShowIstanbulSideWidget(deriveFeelinHealthyState(applied.ctx))).toBe(false);
   });
 
-  it("Test 11 – Refresh after Group 2 → resume at Group 3", () => {
+  it("Test 11 – Refresh without travel date → resume at travel details", () => {
     const ctx = {
       quoteConsent: true,
       lastTreatmentCategory: "implant",
       patientName: "Ada Yılmaz",
-      patientGender: "Kadın",
-      patientAge: 34,
       patientEmail: "ada@example.com",
-      patientPhone: "+905551112233",
-      patientCountry: "Almanya",
-      // travelDate missing → Group 3
     };
     const state = deriveFeelinHealthyState(ctx);
-    expect(state.stage).toBe("intake_group_3");
+    expect(state.stage).toBe("intake_group_1");
     const next = resolveNextConversationAction(ctx, { locale: "tr", promptContext: ctx });
     expect(next.kind).toBe("intake");
-    if (next.kind === "intake") expect(next.group).toBe(3);
+    if (next.kind === "intake") expect(next.group).toBe(1);
   });
 
   it("Test 12 – Double-click city selection is idempotent", () => {
@@ -428,18 +424,7 @@ describe("Screenshot journey regressions (CTO P0)", () => {
       lastTreatmentCategory: "implant",
       pendingHealthRequest: "İmplant yaptırmak istiyorum",
     };
-    // G1
-    ctx = { ...ctx, patientName: "Can Yilmaz", patientGender: "Erkek", patientAge: 27 };
     expect(resolveNextConversationAction(ctx, { locale: "tr" }).kind).toBe("intake");
-    // G2
-    ctx = {
-      ...ctx,
-      patientEmail: "patient@example.com",
-      patientPhone: "+905321234567",
-      patientCountry: "Turkiye",
-    };
-    expect((resolveNextConversationAction(ctx, { locale: "tr" }) as any).group).toBe(3);
-    // G3
     ctx = { ...ctx, travelDate: "Eylül 2026" };
     expect(
       resolveNextConversationAction(ctx, { availableClinics: dentalClinics, locale: "tr" }).kind
@@ -461,7 +446,7 @@ describe("Screenshot journey regressions (CTO P0)", () => {
       isStructuredAction: true,
     });
     expect(afterSide.kind).toBe("match_clinics");
-    expect(ctx.patientName).toBe("Can Yilmaz");
+    expect(ctx.lastTreatmentCategory).toBe("implant");
     expect(ctx.lastTreatmentCategory).toBe("implant");
   });
 });

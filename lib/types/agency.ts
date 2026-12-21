@@ -123,6 +123,14 @@ export interface AgencySettings {
   dailyDigestEnabled?: boolean;
   partnerRefParams?: string[];
   replyToEmail?: string;
+  /** Patient-facing contact email shown on public surfaces. Separate from notification recipients. */
+  patientContactEmail?: string;
+  /** Patient-facing WhatsApp number. */
+  whatsapp?: string;
+  /** Optional sourced demo stats. Empty values are hidden on the demo page. */
+  demoSatisfaction?: string;
+  demoCountries?: string;
+  demoSavings?: string;
 }
 
 export interface Agency {

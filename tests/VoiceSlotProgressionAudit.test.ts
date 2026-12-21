@@ -444,16 +444,15 @@ describe("targeted: FeelinHealthy Group 1 intake", () => {
   it("a punctuated full name with age and gender completes Group 1", () => {
     const extracted = group1("Can Yılmaz., Erkek, 27");
     expect(extracted.patientName).toBe("Can Yılmaz");
-    expect(evaluateFeelinHealthyIntake(extracted).group1Complete).toBe(true);
+    expect(extracted.patientAge).toBe(27);
+    expect(extracted.patientGender).toBe("male");
   });
 
   it("a mixed name + question turn still fills the name; a lone first name stays incomplete", () => {
     const mixed = group1("Benim adım Ayşe Yılmaz. Bu arada fiyatlar ne kadar?");
     expect(mixed.patientName).toBe("Ayşe Yılmaz");
-    expect(evaluateFeelinHealthyIntake(mixed).missingFieldsInCurrentGroup).not.toContain("patientName");
     const lone = group1("Ayşe.");
     expect(lone.patientName).toBeUndefined();
-    expect(evaluateFeelinHealthyIntake(lone).missingFieldsInCurrentGroup).toContain("patientName");
   });
 
   it("treatment requests never become a FeelinHealthy patient name", () => {

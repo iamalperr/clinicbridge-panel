@@ -1,5 +1,6 @@
 import { getAdminDb } from "@/lib/firebase-admin";
 import { Resend } from "resend";
+import { isKnownTestLead } from "@/lib/agency/testLead";
 import { isLeadSubmittedForPatientNotification } from "@/lib/services/leadNotificationEligibility";
 import { pickOfficialClinicName } from "@/lib/services/agencyQuoteNotificationContent";
 import { buildPatientLeadNotificationJobId } from "@/lib/services/agencyQuoteNotificationContent";
@@ -112,6 +113,14 @@ export async function processPatientNotificationJob(agencyId: string, jobId: str
       throw new Error("LEAD_NOT_FOUND");
     }
     const lead = leadSnap.data()!;
+    if (isKnownTestLead(lead)) {
+      await jobRef.update({
+        status: "skipped",
+        lastErrorCode: "TEST_LEAD",
+        updatedAt: new Date().toISOString(),
+      });
+      return;
+    }
 
     // Validate email
     if (!lead.patientEmail) {

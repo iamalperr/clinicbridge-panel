@@ -71,71 +71,55 @@ describe("FeelinHealthy Curated Clinic Matching & Location Resolver", () => {
 });
 
 describe("FeelinHealthy Deterministic Intake Flow (No Budget)", () => {
-  it("enforces Group 1 (Name, Age, Gender) when no fields are present", () => {
-    const ctx = {};
+  it("asks travel period first and does not require name, age, gender or phone", () => {
+    const ctx = { lastTreatmentCategory: "implant" };
     const evalRes = evaluateFeelinHealthyIntake(ctx);
     expect(evalRes.currentGroup).toBe(1);
-    expect(evalRes.missingFieldsInCurrentGroup).toEqual(["patientName", "patientAge", "patientGender"]);
-    expect(evalRes.allGroupsComplete).toBe(false);
-
-    const promptTr = getGroupIntakePrompt(evalRes, ctx, "tr");
-    expect(promptTr).toContain("adınızı");
-    expect(promptTr).toContain("soyadınızı");
-    expect(promptTr).toContain("yaşınızı");
-    expect(promptTr).toContain("cinsiyetinizi");
-    expect(promptTr.toLowerCase()).not.toContain("bütçe");
-    expect(promptTr.toLowerCase()).not.toContain("budget");
-  });
-
-  it("enforces Group 1 partial answers without skipping", () => {
-    const ctx = { patientName: "Ahmet Yılmaz" };
-    const evalRes = evaluateFeelinHealthyIntake(ctx);
-    expect(evalRes.currentGroup).toBe(1);
-    expect(evalRes.missingFieldsInCurrentGroup).toEqual(["patientAge", "patientGender"]);
-    expect(evalRes.allGroupsComplete).toBe(false);
-
-    // Only ask for what is still missing — do not force restating the name.
-    const promptTr = getGroupIntakePrompt(evalRes, ctx, "tr");
-    expect(promptTr).toContain("yaşınızı");
-    expect(promptTr).toContain("cinsiyetinizi");
-    expect(promptTr).not.toContain("tek bir mesajda");
-  });
-
-  it("advances to Group 2 (Email, Phone, Country) when Group 1 is complete", () => {
-    const ctx = {
-      patientName: "Ahmet Yılmaz",
-      patientAge: 35,
-      patientGender: "Erkek"
-    };
-    const evalRes = evaluateFeelinHealthyIntake(ctx);
-    expect(evalRes.currentGroup).toBe(2);
-    expect(evalRes.missingFieldsInCurrentGroup).toEqual(["patientEmail", "patientPhone", "patientCountry"]);
-    expect(evalRes.allGroupsComplete).toBe(false);
-
-    const promptTr = getGroupIntakePrompt(evalRes, ctx, "tr");
-    expect(promptTr.toLowerCase()).toContain("e-posta");
-    expect(promptTr.toLowerCase()).toContain("telefon");
-    expect(promptTr.toLowerCase()).not.toContain("whatsapp");
-    expect(promptTr.toLowerCase()).not.toContain("bütçe");
-  });
-
-  it("advances to Group 3 (Travel Date) when Group 1 and 2 are complete", () => {
-    const ctx = {
-      patientName: "Ahmet Yılmaz",
-      patientAge: 35,
-      patientGender: "Erkek",
-      patientEmail: "ahmet@example.com",
-      patientPhone: "+905551234567",
-      patientCountry: "Almanya"
-    };
-    const evalRes = evaluateFeelinHealthyIntake(ctx);
-    expect(evalRes.currentGroup).toBe(3);
     expect(evalRes.missingFieldsInCurrentGroup).toEqual(["travelDate"]);
     expect(evalRes.allGroupsComplete).toBe(false);
 
     const promptTr = getGroupIntakePrompt(evalRes, ctx, "tr");
-    expect(promptTr).toMatch(/ne zaman gelmeyi düşünüyorsunuz|seyahatinizi/i);
+    expect(promptTr).toMatch(/seyahat/i);
+    expect(promptTr).not.toContain("cinsiyetinizi");
     expect(promptTr.toLowerCase()).not.toContain("bütçe");
+    expect(promptTr.toLowerCase()).not.toContain("budget");
+  });
+
+  it("does not re-ask travel date once it is known", () => {
+    const ctx = { lastTreatmentCategory: "implant", travelDate: "Ekim 2026" };
+    const evalRes = evaluateFeelinHealthyIntake(ctx);
+    expect(evalRes.group1Complete).toBe(true);
+    expect(evalRes.currentGroup).toBe(2);
+    expect(evalRes.missingFieldsInCurrentGroup).toEqual(["patientName", "patientEmail"]);
+  });
+
+  it("asks quote name and email after travel details, phone stays optional", () => {
+    const ctx = {
+      lastTreatmentCategory: "implant",
+      travelDate: "Ekim 2026",
+    };
+    const evalRes = evaluateFeelinHealthyIntake(ctx);
+    expect(evalRes.currentGroup).toBe(2);
+    expect(evalRes.missingFieldsInCurrentGroup).toEqual(["patientName", "patientEmail"]);
+    expect(evalRes.missingFieldsInCurrentGroup).not.toContain("patientPhone");
+
+    const promptTr = getGroupIntakePrompt(evalRes, ctx, "tr");
+    expect(promptTr.toLowerCase()).toContain("e-posta");
+    expect(promptTr.toLowerCase()).toContain("isteğe bağlı");
+    expect(promptTr.toLowerCase()).not.toContain("bütçe");
+  });
+
+  it("does not re-ask surname when a full name is already stored", () => {
+    const ctx = {
+      lastTreatmentCategory: "implant",
+      travelDate: "Ekim 2026",
+      patientName: "Ahmet Yılmaz",
+    };
+    const evalRes = evaluateFeelinHealthyIntake(ctx);
+    expect(evalRes.missingFieldsInCurrentGroup).toEqual(["patientEmail"]);
+    const promptTr = getGroupIntakePrompt(evalRes, ctx, "tr");
+    expect(promptTr.toLowerCase()).toContain("e-posta");
+    expect(promptTr).not.toContain("soyadınızı");
   });
 
   it("marks intake as complete when all 3 groups are populated", () => {
@@ -144,8 +128,6 @@ describe("FeelinHealthy Deterministic Intake Flow (No Budget)", () => {
       patientAge: 35,
       patientGender: "Erkek",
       patientEmail: "ahmet@example.com",
-      patientPhone: "+905551234567",
-      patientCountry: "Almanya",
       travelDate: "2026-09-15"
     };
     const evalRes = evaluateFeelinHealthyIntake(ctx);

@@ -35,9 +35,11 @@ export function visibleClinicProfileUrl(clinic: {
   clinicName?: string | null;
   id?: string | null;
   profileLinkStatus?: number | null;
+  profileLinkBroken?: boolean | null;
   showProfileLink?: boolean | null;
 }): string | null {
   if (clinic.showProfileLink === false) return null;
+  if (clinic.profileLinkBroken === true) return null;
   if (Number(clinic.profileLinkStatus) === 404) return null;
   return canonicalFeelinHealthyProfileUrl(clinic);
 }

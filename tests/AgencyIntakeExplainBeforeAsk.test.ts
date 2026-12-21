@@ -41,7 +41,7 @@ describe("Explain-Before-Ask intake policy", () => {
     });
     expect(composed.includesPurposeExplanation).toBe(true);
     expect(assertGroup1HasPurposeExplanation(composed.prompt, "tr")).toBe(true);
-    expect(composed.prompt).toMatch(/ad-soyad|adınızı/i);
+    expect(composed.prompt).toMatch(/seyahat|travel/i);
     expect(composed.prompt).toContain(getIntakeGroup1PurposeExplanation("tr").slice(0, 30));
   });
 
@@ -87,6 +87,7 @@ describe("Explain-Before-Ask intake policy", () => {
     const session = normalizeAgencySessionState({
       quoteConsent: true,
       consentStatus: "accepted",
+      lastTreatmentCategory: "implant",
       intakeStage: 1,
     });
     const nextAction = resolveNextConversationAction(session, {
@@ -156,6 +157,7 @@ describe("Explain-Before-Ask intake policy", () => {
     const session = normalizeAgencySessionState({
       quoteConsent: true,
       consentStatus: "accepted",
+      lastTreatmentCategory: "implant",
       intakeStage: 1,
       intakeProcessExplained: true,
       intakeGroup1Explained: true,
@@ -185,9 +187,8 @@ describe("Explain-Before-Ask intake policy", () => {
 
   it("8. Group 2 explains contact purpose without stacking duplicate asks", () => {
     const ctx = {
-      patientName: "Can Yilmaz",
-      patientAge: 27,
-      patientGender: "male",
+      lastTreatmentCategory: "implant",
+      travelDate: "Ekim 2026",
       intakeProcessExplained: true,
       intakeGroup1Explained: true,
     };
@@ -200,7 +201,7 @@ describe("Explain-Before-Ask intake policy", () => {
     });
     expect(composed.includesPurposeExplanation).toBe(true);
     expect(composed.prompt).toContain(getIntakeGroup2PurposeExplanation("tr").slice(0, 30));
-    expect(composed.prompt).toMatch(/e-posta|telefon/i);
+    expect(composed.prompt).toMatch(/e-posta|ad-soyad|adınızı/i);
     const thanksCount = (composed.prompt.match(/Teşekkür/gi) || []).length;
     expect(thanksCount).toBeLessThanOrEqual(1);
     // Purpose no longer futures "we will ask for email/phone/country" as a separate beat.
@@ -209,41 +210,33 @@ describe("Explain-Before-Ask intake policy", () => {
     expect(composed.prompt.split(/\n\n+/).length).toBeLessThanOrEqual(2);
   });
 
-  it("9. Group 3 explains travel date is not a confirmed appointment", () => {
+  it("9. phone stays optional and is not required to see clinics", () => {
     const ctx = {
+      lastTreatmentCategory: "implant",
+      travelDate: "Ekim 2026",
       patientName: "Ayşe Yılmaz",
-      patientAge: 30,
-      patientGender: "female",
       patientEmail: "a@b.com",
       patientEmailStatus: "verified_format",
-      patientPhone: "+905551112233",
-      patientCountry: "Türkiye",
       intakeProcessExplained: true,
       intakeGroup1Explained: true,
       intakeGroup2Explained: true,
     };
     const status = evaluateFeelinHealthyIntake(ctx);
-    expect(status.currentGroup).toBe(3);
-    const composed = composeExplainBeforeAskIntakePrompt({
-      status,
-      context: ctx,
-      locale: "tr",
-    });
-    expect(composed.prompt).toContain(getIntakeGroup3PurposeExplanation("tr").slice(0, 30));
-    expect(composed.prompt).toMatch(/kesin randevu anlamına gelmez|not a confirmed appointment/i);
+    expect(status.group3Complete).toBe(true);
+    expect(status.allGroupsComplete).toBe(true);
+    expect(getIntakeGroup3PurposeExplanation("tr")).toMatch(/isteğe bağlı|optional/i);
   });
 
   it("10. Turkish and English copies preserve the same meaning", () => {
     const tr1 = getIntakeGroup1PurposeExplanation("tr");
     const en1 = getIntakeGroup1PurposeExplanation("en");
-    expect(tr1).toMatch(/Talebinizi size özel oluşturabilmek|profil/);
-    expect(en1.toLowerCase()).toMatch(/prepare your request personally|profile/);
-    expect(en1.toLowerCase()).toMatch(/initial evaluation|personally/);
+    expect(tr1).toMatch(/seyahat|travel/i);
+    expect(en1.toLowerCase()).toMatch(/travel/);
 
     const tr3 = getIntakeGroup3PurposeExplanation("tr");
     const en3 = getIntakeGroup3PurposeExplanation("en");
-    expect(tr3).toMatch(/kesin randevu anlamına gelmez/);
-    expect(en3.toLowerCase()).toMatch(/not a confirmed appointment/);
+    expect(tr3).toMatch(/isteğe bağlı/);
+    expect(en3.toLowerCase()).toMatch(/optional/);
   });
 
   it("11. Prompt Studio tone settings cannot remove required transparency", () => {
@@ -275,6 +268,7 @@ describe("Explain-Before-Ask intake policy", () => {
     const session = normalizeAgencySessionState({
       quoteConsent: true,
       consentStatus: "accepted",
+      lastTreatmentCategory: "implant",
     });
     const action = resolveNextConversationAction(session, {
       locale: "tr",

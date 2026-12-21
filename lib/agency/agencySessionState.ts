@@ -162,6 +162,10 @@ export interface AgencySessionStateKnown {
   /** Legacy alias of sessionId (quote-request / some clients). */
   conversationId?: string;
   language?: string;
+  /** Locked conversation language for this session (tr|en|de|nl|sv). */
+  conversationLanguage?: string;
+  /** Latest patient utterance, used for flow questions such as seeing clinics first. */
+  lastUserMessage?: string;
   isGuestUser?: boolean;
   processingMode?: AgencyProcessingMode;
   /** Legacy persistence helper may read this; keep as unknown for Date/string. */
@@ -414,6 +418,14 @@ function mirrorMissingAliases(state: AgencySessionState): AgencySessionState {
   // sessionId ← conversationId
   if (!nonEmptyString(out.sessionId) && nonEmptyString(out.conversationId)) {
     out.sessionId = String(out.conversationId).trim();
+  }
+
+  // conversationLanguage ↔ language
+  if (!nonEmptyString(out.conversationLanguage) && nonEmptyString(out.language)) {
+    out.conversationLanguage = String(out.language).trim();
+  }
+  if (!nonEmptyString(out.language) && nonEmptyString(out.conversationLanguage)) {
+    out.language = String(out.conversationLanguage).trim();
   }
 
   // istanbul_side ← istanbulSide

@@ -62,18 +62,18 @@ export function buildIntakeAskKey(
 
 export function getIntakeProcessIntroduction(locale?: string | null): string {
   return pickIntakeCopy(localeOf(locale), {
-    tr: "Birkaç kısa bilgiyi üç adımda toplayacağız: (1) kimlik ve temel profil, (2) iletişim bilgileri ve (3) seyahat planı. İsterseniz devam etmeden önce soru sorabilirsiniz.",
-    en: "We'll gather a few short details in three steps: (1) identity and basic profile, (2) contact details, and (3) travel plan. You can ask questions at any time before continuing.",
-    de: "Wir erfassen ein paar kurze Angaben in drei Schritten: (1) Identität und Basisprofil, (2) Kontaktdaten und (3) Reiseplan. Sie können jederzeit Fragen stellen, bevor Sie fortfahren.",
-    nl: "We verzamelen een paar korte gegevens in drie stappen: (1) identiteit en basisprofiel, (2) contactgegevens en (3) reisplan. U kunt op elk moment vragen stellen voordat u verdergaat.",
-    sv: "Vi samlar in några korta uppgifter i tre steg: (1) identitet och grundprofil, (2) kontaktuppgifter och (3) reseplan. Du kan ställa frågor när som helst innan du fortsätter.",
+    tr: "Önce tedavi ve seyahat döneminizi netleştirip kriterlerinize uyan klinikleri göstereceğiz. Teklif için ad-soyad ve e-posta yeterli; telefon isteğe bağlıdır.",
+    en: "We'll first confirm the treatment and travel period, then show clinics that match your criteria. A quote needs your name and email; phone is optional.",
+    de: "Zuerst klären wir Behandlung und Reisezeitraum und zeigen dann passende Kliniken. Für ein Angebot reichen Name und E-Mail; die Telefonnummer ist optional.",
+    nl: "Eerst bevestigen we de behandeling en reisperiode, daarna tonen we klinieken die bij uw criteria passen. Voor een offerte zijn naam en e-mail genoeg; telefoon is optioneel.",
+    sv: "Först bekräftar vi behandling och reseperiod och visar sedan kliniker som matchar dina kriterier. För en offert räcker namn och e-post; telefon är valfritt.",
   });
 }
 
 export function getIntakeGroup1PurposeExplanation(locale?: string | null): string {
   return pickIntakeCopy(localeOf(locale), {
-    tr: "Talebinizi size özel oluşturabilmek ve seçtiğiniz kliniklerin ön değerlendirme yapabilmesini sağlamak için birkaç profil bilgisine ihtiyacımız var.",
-    en: "To prepare your request personally and allow selected clinics to run an initial evaluation, we need a few profile details.",
+    tr: "Kliniklerin planlama yapabilmesi için seyahat döneminizi bilmemiz yeterli. Cinsiyet ve yaş yalnızca tedavi gerektiriyorsa sorulur.",
+    en: "Clinics only need your travel period to plan. Gender and age are asked only when the treatment requires them.",
     de: "Damit wir Ihre Anfrage persönlich vorbereiten und ausgewählte Kliniken eine erste Einschätzung vornehmen können, benötigen wir einige Profildaten.",
     nl: "Om uw verzoek persoonlijk voor te bereiden en geselecteerde klinieken een eerste beoordeling te laten doen, hebben we een paar profielgegevens nodig.",
     sv: "För att förbereda din förfrågan personligt och låta valda kliniker göra en första bedömning behöver vi några profiluppgifter.",
@@ -82,8 +82,8 @@ export function getIntakeGroup1PurposeExplanation(locale?: string | null): strin
 
 export function getIntakeGroup2PurposeExplanation(locale?: string | null): string {
   return pickIntakeCopy(localeOf(locale), {
-    tr: "Talebinizin ve kliniklerden gelecek dönüşlerin size iletilebilmesi için iletişim bilgilerinize ihtiyacımız var.",
-    en: "So your request and clinic responses can reach you, we need your contact details.",
+    tr: "Teklif talebinizin kliniklere iletilebilmesi için ad-soyad ve e-posta yeterlidir. Telefon isteğe bağlıdır.",
+    en: "A quote request only needs your first and last name plus email. Phone is optional.",
     de: "Damit Ihre Anfrage und die Antworten der Kliniken Sie erreichen, benötigen wir Ihre Kontaktdaten.",
     nl: "Zodat uw verzoek en de reacties van klinieken u kunnen bereiken, hebben we uw contactgegevens nodig.",
     sv: "För att din förfrågan och klinikernas svar ska nå dig behöver vi dina kontaktuppgifter.",
@@ -92,8 +92,8 @@ export function getIntakeGroup2PurposeExplanation(locale?: string | null): strin
 
 export function getIntakeGroup3PurposeExplanation(locale?: string | null): string {
   return pickIntakeCopy(localeOf(locale), {
-    tr: "Son olarak planladığınız seyahat dönemi kliniklerin planlama açısından talebinizi değerlendirmesine yardımcı olur; kesin randevu anlamına gelmez.",
-    en: "Finally, your planned travel period helps clinics evaluate planning — it is not a confirmed appointment date; final availability requires clinic confirmation.",
+    tr: "Telefon numarası isteğe bağlıdır ve klinik listesini görmek için gerekli değildir.",
+    en: "A phone number is optional and is not required to see the clinic list.",
     de: "Schließlich hilft der geplante Reisezeitraum den Kliniken bei der Planung — das ist kein bestätigter Termin; die endgültige Verfügbarkeit bestätigt die Klinik.",
     nl: "Tot slot helpt uw geplande reisperiode klinieken bij de planning — het is geen bevestigde afspraakdatum; de kliniek bevestigt de definitieve beschikbaarheid.",
     sv: "Slutligen hjälper den planerade reseperioden klinikerna med planeringen — det är inte ett bekräftat bokningsdatum; kliniken bekräftar den slutliga tillgängligheten.",

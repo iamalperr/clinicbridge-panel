@@ -28,6 +28,50 @@ import {
   agencyTurnLocale,
   isTurkishAgencyLocale,
 } from "./agencyConversationLocale";
+import { isPlausiblePatientFullName } from "@/lib/conversation/slotParsing";
+
+const UNUSABLE_FIRST_NAMES = new Set([
+  "in", "on", "at", "to", "from", "the", "nl", "en", "tr", "de", "sv",
+]);
+
+/** First name safe to put in a greeting. Empty when the stored value is not a person name. */
+export function usablePatientFirstName(context: {
+  patientName?: string | null;
+  firstName?: string | null;
+  fullName?: string | null;
+} | null | undefined): string {
+  const full = String(context?.patientName || context?.fullName || "").trim();
+  if (full && isPlausiblePatientFullName(full)) {
+    return full.split(/\s+/)[0] || "";
+  }
+  const first = String(context?.firstName || "").trim();
+  if (
+    first &&
+    first.length >= 2 &&
+    !UNUSABLE_FIRST_NAMES.has(first.toLowerCase()) &&
+    /^\p{L}/u.test(first)
+  ) {
+    return first;
+  }
+  return "";
+}
+
+function intakeThanksGreeting(locale: string, firstName: string, acknowledge: boolean): string {
+  const lang = agencyTurnLocale(locale);
+  if (firstName) {
+    if (lang === "tr") return `Teşekkür ederim ${firstName}. `;
+    if (lang === "nl") return `Dank u, ${firstName}. `;
+    if (lang === "sv") return `Tack, ${firstName}. `;
+    if (lang === "de") return `Danke, ${firstName}. `;
+    return `Thank you, ${firstName}. `;
+  }
+  if (!acknowledge) return "";
+  if (lang === "tr") return "Teşekkür ederim. ";
+  if (lang === "nl") return "Dank u. ";
+  if (lang === "sv") return "Tack. ";
+  if (lang === "de") return "Danke. ";
+  return "Thank you. ";
+}
 
 function usesEnglishFallbackCopy(locale?: string | null): boolean {
   return !isTurkishAgencyLocale(locale);
@@ -649,7 +693,8 @@ const ANATOLIAN_DISTRICT_KEYWORDS = [
   "kadikoy", "kadıköy", "uskudar", "üsküdar", "camlica", "çamlıca",
   "pendik", "atasehir", "ataşehir", "umraniye", "ümraniye", "maltepe",
   "kartal", "serifali", "şerifali", "sancaktepe", "tuzla", "kurtkoy", "kurtköy",
-  "bostanci", "bostancı", "cekmekoy", "çekmeköy", "beykoz"
+  "bostanci", "bostancı", "cekmekoy", "çekmeköy", "beykoz",
+  "gebze", "sultanbeyli", "sultanbeylı"
 ];
 
 const EUROPEAN_DISTRICT_KEYWORDS = [
@@ -1451,22 +1496,22 @@ export function getIstanbulSideClarificationCard(rawBranch?: string | null, loca
           id: "european",
           side: "european",
           title: isTr ? "Avrupa Yakası" : lang === "nl" ? "Europese kant (Avrupa Yakası)" : lang === "sv" ? "Europeiska sidan (Avrupa Yakası)" : lang === "de" ? "Europäische Seite (Avrupa Yakası)" : "European Side (Avrupa Yakası)",
-          subtitle: isTr ? "İstanbul Havalimanı (IST), Taksim, Şişli, Mecidiyeköy yakınları" : "Near Istanbul Airport (IST), Taksim, Şişli, Mecidiyeköy",
-          badge: isTr ? "Turistik & Ulaşım Merkezi" : "Central & Tourist Hub",
+          subtitle: isTr ? "İstanbul Havalimanı (IST), Taksim, Şişli, Mecidiyeköy yakınları" : lang === "nl" ? "Dicht bij Istanbul Airport (IST), Taksim, Şişli, Mecidiyeköy" : lang === "sv" ? "Nära Istanbul Airport (IST), Taksim, Şişli, Mecidiyeköy" : lang === "de" ? "Nahe Istanbul Airport (IST), Taksim, Şişli, Mecidiyeköy" : "Near Istanbul Airport (IST), Taksim, Şişli, Mecidiyeköy",
+          badge: isTr ? "Turistik & Ulaşım Merkezi" : lang === "nl" ? "Centraal en toeristisch" : lang === "sv" ? "Centralt och turistiskt" : lang === "de" ? "Zentral und touristisch" : "Central & Tourist Hub",
         },
         {
           id: "anatolian",
           side: "anatolian",
           title: isTr ? "Anadolu Yakası" : lang === "nl" ? "Anatolische / Aziatische kant (Anadolu Yakası)" : lang === "sv" ? "Anatoliska / asiatiska sidan (Anadolu Yakası)" : lang === "de" ? "Anatolische / asiatische Seite (Anadolu Yakası)" : "Anatolian / Asian Side (Anadolu Yakası)",
-          subtitle: isTr ? "Sabiha Gökçen Havalimanı (SAW), Kadıköy, Çamlıca, Kurtköy yakınları" : "Near Sabiha Gökçen Airport (SAW), Kadıköy, Çamlıca, Kurtköy",
-          badge: isTr ? "Sakin & Modern Merkezler" : "Quiet & Modern Centers",
+          subtitle: isTr ? "Sabiha Gökçen Havalimanı (SAW), Kadıköy, Çamlıca, Kurtköy yakınları" : lang === "nl" ? "Dicht bij Sabiha Gökçen (SAW), Kadıköy, Çamlıca, Kurtköy" : lang === "sv" ? "Nära Sabiha Gökçen (SAW), Kadıköy, Çamlıca, Kurtköy" : lang === "de" ? "Nahe Sabiha Gökçen (SAW), Kadıköy, Çamlıca, Kurtköy" : "Near Sabiha Gökçen Airport (SAW), Kadıköy, Çamlıca, Kurtköy",
+          badge: isTr ? "Sakin & Modern Merkezler" : lang === "nl" ? "Rustige en moderne centra" : lang === "sv" ? "Lugna och moderna centrum" : lang === "de" ? "Ruhige und moderne Zentren" : "Quiet & Modern Centers",
         },
         {
           id: "unsure",
           side: "unsure",
           title: isTr ? "Emin Değilim / Bana Yardımcı Ol" : lang === "nl" ? "Ik weet het niet / Help me kiezen" : lang === "sv" ? "Jag är osäker / Hjälp mig välja" : lang === "de" ? "Ich bin unsicher / Helfen Sie mir" : "I'm Not Sure / Help Me Choose",
-          subtitle: isTr ? "Havaalanıma veya konaklama yerime göre göster" : "Select based on my airport or accommodation",
-          badge: isTr ? "Rehberli Eşleştirme" : "Guided Matching",
+          subtitle: isTr ? "Havaalanıma veya konaklama yerime göre göster" : lang === "nl" ? "Kies op basis van mijn luchthaven of verblijf" : lang === "sv" ? "Välj utifrån min flygplats eller boende" : lang === "de" ? "Nach meinem Flughafen oder meiner Unterkunft wählen" : "Select based on my airport or accommodation",
+          badge: isTr ? "Rehberli Eşleştirme" : lang === "nl" ? "Begeleide matching" : lang === "sv" ? "Guidad matchning" : lang === "de" ? "Geführtes Matching" : "Guided Matching",
         },
       ],
     };
@@ -1550,7 +1595,7 @@ export function formatClinicCardLocation(clinic: any, locale: string = "tr"): st
   // If not Istanbul, return standard city name
   // Workaround for Turkish dotless i (ı) / dotted I (İ) matching
   const normalizedCity = rawCity.replace(/i̇/g, "i").replace(/ı/g, "i").replace(/istanbul/g, "istanbul");
-  const isIstanbul = normalizedCity.includes("istanbul") || cName.includes("istanbul") || cSlug.includes("istanbul") || cName.includes("camlica") || cName.includes("mecidiyekoy") || cName.includes("bht") || cName.includes("atakoy") || cSlug.includes("dis-akademisi");
+  const isIstanbul = normalizedCity.includes("istanbul") || normalizedCity.includes("kocaeli") || normalizedCity.includes("gebze") || cName.includes("istanbul") || cSlug.includes("istanbul") || cName.includes("camlica") || cName.includes("mecidiyekoy") || cName.includes("bht") || cName.includes("atakoy") || cSlug.includes("dis-akademisi") || cSlug.includes("anadolu-medical") || cName.includes("anadolu medical") || ((cName.includes("lokman") || cSlug.includes("lokman")) && (normalizedCity.includes("istanbul") || cName.includes("istanbul") || cSlug.includes("istanbul")));
   
   if (!isIstanbul) {
     const cityCap = clinic.location?.city || "Türkiye";
@@ -1559,7 +1604,7 @@ export function formatClinicCardLocation(clinic: any, locale: string = "tr"): st
   }
 
   // Check which side this clinic belongs to
-  const sideRes = resolveIstanbulSideFromText(`${cName} ${cSlug} ${clinic.location?.address || ""} ${clinic.location?.district || ""}`);
+  const sideRes = resolveIstanbulSideFromText(`${cName} ${cSlug} ${clinic.location?.city || ""} ${clinic.location?.address || ""} ${clinic.location?.district || ""}`);
   const side = sideRes.side || (cSlug.includes("camlica") || cSlug.includes("lokman") || cSlug.includes("dis-akademisi") || cSlug.includes("anadolu-medical") ? "anatolian" : "european");
 
   let districtSubtitle = "";
@@ -1902,8 +1947,6 @@ export function isReadyForClinicMatching(context: {
 
   const intake = evaluateFeelinHealthyIntake(context);
   if (!intake.group1Complete) missing.push("intake_group1");
-  if (!intake.group2Complete) missing.push("intake_group2");
-  if (!intake.group3Complete) missing.push("intake_group3");
 
   const location = decideFeelinHealthyLocationNextStep(context, [], "tr");
   if (location.step === "ask_treatment") missing.push("treatment");
@@ -2001,42 +2044,44 @@ export interface IntakeGroupStatus {
   allGroupsComplete: boolean;
 }
 
+/** IVF / fertility matching needs age and gender; other treatments treat them as optional. */
+export function treatmentRequiresAgeAndGender(context: {
+  lastTreatmentCategory?: string | null;
+  treatmentId?: string | null;
+} | null | undefined): boolean {
+  const category = getAgencyTreatmentContext(context || {}).category || context?.lastTreatmentCategory || "";
+  return normalizeTreatmentBranch(category) === "ivf";
+}
+
 export function evaluateFeelinHealthyIntake(context: any): IntakeGroupStatus {
-  // Group 1 (Personal): first name AND surname, age, gender.
-  // A single token is not enough — the surname must never be skipped.
+  // Pre-match Group 1: travel date. Age/gender only when the treatment requires them (IVF).
+  const hasAge = (context.patientAge !== undefined && context.patientAge !== null && Number(context.patientAge) > 0) ||
+                 (context.age !== undefined && context.age !== null && Number(context.age) > 0);
+  const hasGender = Boolean(context.patientGender || context.gender);
+  const hasTravelDate = Boolean(getAgencyTravelDate(context));
+  const requiresProfile = treatmentRequiresAgeAndGender(context);
+  const missingGroup1: string[] = [];
+  if (!hasTravelDate) missingGroup1.push("travelDate");
+  if (requiresProfile && !hasGender) missingGroup1.push("patientGender");
+  if (requiresProfile && !hasAge) missingGroup1.push("patientAge");
+  const group1Complete = missingGroup1.length === 0;
+
+  // Quote Group 2: first + last name and email. Phone is optional and never blocks.
   const nameParts = String(context.patientName || context.fullName || "")
     .trim()
     .split(/\s+/)
     .filter(Boolean);
   const hasName =
     nameParts.length >= 2 || Boolean(context.firstName && context.lastName);
-  const hasAge = (context.patientAge !== undefined && context.patientAge !== null && Number(context.patientAge) > 0) ||
-                 (context.age !== undefined && context.age !== null && Number(context.age) > 0);
-  const hasGender = Boolean(context.patientGender || context.gender);
-  const group1Complete = hasName && hasAge && hasGender;
-
-  const missingGroup1: string[] = [];
-  if (!hasName) missingGroup1.push("patientName");
-  if (!hasAge) missingGroup1.push("patientAge");
-  if (!hasGender) missingGroup1.push("patientGender");
-
-  // Group 2 (Contact & Country): patientEmail (or verified_format), patientPhone, patientCountry
-  const hasEmail = Boolean(context.patientEmail && (context.patientEmailStatus === "verified_format" || context.patientEmail.includes("@")));
-  const hasPhone = Boolean(context.patientPhone);
-  const hasCountry = Boolean(context.patientCountry);
-  const group2Complete = hasEmail && hasPhone && hasCountry;
-
+  const hasEmail = Boolean(context.patientEmail && (context.patientEmailStatus === "verified_format" || String(context.patientEmail).includes("@")));
+  const group2Complete = hasName && hasEmail;
   const missingGroup2: string[] = [];
+  if (!hasName) missingGroup2.push("patientName");
   if (!hasEmail) missingGroup2.push("patientEmail");
-  if (!hasPhone) missingGroup2.push("patientPhone");
-  if (!hasCountry) missingGroup2.push("patientCountry");
 
-  // Group 3 (Travel Plan): canonical travel date (incl. legacy aliases).
-  const hasTravelDate = Boolean(getAgencyTravelDate(context));
-  const group3Complete = hasTravelDate;
-
+  // Phone stays optional after clinics are shown.
+  const group3Complete = true;
   const missingGroup3: string[] = [];
-  if (!hasTravelDate) missingGroup3.push("travelDate");
 
   let currentGroup: IntakeGroupNumber = 1;
   let missingFieldsInCurrentGroup: string[] = missingGroup1;
@@ -2047,9 +2092,6 @@ export function evaluateFeelinHealthyIntake(context: any): IntakeGroupStatus {
   } else if (!group2Complete) {
     currentGroup = 2;
     missingFieldsInCurrentGroup = missingGroup2;
-  } else if (!group3Complete) {
-    currentGroup = 3;
-    missingFieldsInCurrentGroup = missingGroup3;
   } else {
     currentGroup = "completed";
     missingFieldsInCurrentGroup = [];
@@ -2063,6 +2105,17 @@ export function evaluateFeelinHealthyIntake(context: any): IntakeGroupStatus {
     missingFieldsInCurrentGroup,
     allGroupsComplete: group1Complete && group2Complete && group3Complete,
   };
+}
+
+export function isQuoteContactComplete(context: any): boolean {
+  return evaluateFeelinHealthyIntake(context).group2Complete;
+}
+
+const SEE_CLINICS_FIRST_RE =
+  /\b(önce klinikleri|klinikleri (görebilir|göster|listele)|can i see (the )?clinics|see clinics first|show (me )?(the )?clinics|eerst de klinieken|klinieken eerst|kliniken zuerst|klinikerna först)\b/i;
+
+export function isSeeClinicsFirstRequest(message?: string | null): boolean {
+  return SEE_CLINICS_FIRST_RE.test(String(message || ""));
 }
 
 // ─── Intake Prompt Generators ───────────────────────────────────────────────
@@ -2102,108 +2155,60 @@ export function getGroupIntakePrompt(
   const missing = status.missingFieldsInCurrentGroup;
 
   if (status.currentGroup === 1) {
-    const example = pickStaticGroup1Example(locale);
-    const name = context.patientName ? String(context.patientName).split(" ")[0] : "";
-    const greetingTr = name ? `Teşekkür ederim ${name}. ` : "";
-    const greetingLang = agencyTurnLocale(locale);
-    const greetingEn = name
-      ? greetingLang === "nl"
-        ? `Dank u, ${name}. `
-        : greetingLang === "sv"
-          ? `Tack, ${name}. `
-          : greetingLang === "de"
-            ? `Danke, ${name}. `
-            : `Thank you, ${name}. `
-      : "";
-
-    // Ask only for what is still missing — patients need not restate everything.
-    if (missing.length > 0 && missing.length < 3) {
-      const lang = agencyTurnLocale(locale);
-      const parts: string[] = [];
-      if (missing.includes("patientName")) {
-        parts.push(
-          lang === "tr" ? "adınızı ve soyadınızı"
-            : lang === "nl" ? "uw voornaam en achternaam"
-            : lang === "sv" ? "ditt förnamn och efternamn"
-            : lang === "de" ? "Ihren Vor- und Nachnamen"
-            : "your first and last name"
-        );
-      }
-      if (missing.includes("patientGender")) {
-        parts.push(
-          lang === "tr" ? "cinsiyetinizi"
-            : lang === "nl" ? "uw geslacht"
-            : lang === "sv" ? "ditt kön"
-            : lang === "de" ? "Ihr Geschlecht"
-            : "your gender"
-        );
-      }
-      if (missing.includes("patientAge")) {
-        parts.push(
-          lang === "tr" ? "yaşınızı"
-            : lang === "nl" ? "uw leeftijd"
-            : lang === "sv" ? "din ålder"
-            : lang === "de" ? "Ihr Alter"
-            : "your age"
-        );
-      }
-      const joined = joinIntakeParts(parts, lang);
-      if (lang === "nl") return `${greetingEn}Kunt u ${joined} delen? Elke natuurlijke formulering is goed.`;
-      if (lang === "sv") return `${greetingEn}Kan du dela ${joined}? Naturlig formulering räcker.`;
-      if (lang === "de") return `${greetingEn}Können Sie ${joined} teilen? Jede natürliche Formulierung reicht.`;
-      return lang === "tr"
-        ? `${greetingTr}${joined} paylaşabilir misiniz? Nasıl yazarsanız yazın, yeterli.`
-        : `${greetingEn}Could you share ${joined}? Any natural wording is fine.`;
-    }
-
     const lang = agencyTurnLocale(locale);
-    if (lang === "nl") {
-      return `Kunt u uw voornaam, achternaam, geslacht en leeftijd delen? Elke natuurlijke formulering is goed — bijvoorbeeld: "${example}".`;
+    const parts: string[] = [];
+    if (missing.includes("travelDate")) {
+      parts.push(
+        lang === "tr" ? "planladığınız seyahat dönemini"
+          : lang === "nl" ? "uw geplande reisperiode"
+          : lang === "sv" ? "din planerade reseperiod"
+          : lang === "de" ? "Ihren geplanten Reisezeitraum"
+          : "your planned travel period"
+      );
     }
-    if (lang === "sv") {
-      return `Kan du dela ditt förnamn, efternamn, kön och ålder? Naturlig formulering räcker — till exempel: "${example}".`;
+    if (missing.includes("patientGender")) {
+      parts.push(
+        lang === "tr" ? "cinsiyetinizi"
+          : lang === "nl" ? "uw geslacht"
+          : lang === "sv" ? "ditt kön"
+          : lang === "de" ? "Ihr Geschlecht"
+          : "your gender"
+      );
     }
-    if (lang === "de") {
-      return `Können Sie Ihren Vornamen, Nachnamen, Ihr Geschlecht und Ihr Alter teilen? Jede natürliche Formulierung reicht — zum Beispiel: "${example}".`;
+    if (missing.includes("patientAge")) {
+      parts.push(
+        lang === "tr" ? "yaşınızı"
+          : lang === "nl" ? "uw leeftijd"
+          : lang === "sv" ? "din ålder"
+          : lang === "de" ? "Ihr Alter"
+          : "your age"
+      );
     }
-    return isEn
-      ? `Could you share your first name, surname, gender and age? Any natural wording is fine — for example: "${example}".`
-      : `Adınızı, soyadınızı, cinsiyetinizi ve yaşınızı paylaşabilir misiniz? Nasıl yazarsanız yazın yeterli — isterseniz örnek: "${example}".`;
+    const joined = joinIntakeParts(parts.length ? parts : [
+      lang === "tr" ? "planladığınız seyahat dönemini" : "your planned travel period",
+    ], lang);
+    if (lang === "nl") return `Kunt u ${joined} delen? Bijvoorbeeld volgende maand of ${GROUP3_EXAMPLE.en}.`;
+    if (lang === "sv") return `Kan du dela ${joined}? Till exempel nästa månad eller ${GROUP3_EXAMPLE.en}.`;
+    if (lang === "de") return `Können Sie ${joined} teilen? Zum Beispiel nächsten Monat oder ${GROUP3_EXAMPLE.en}.`;
+    return lang === "tr"
+      ? `${joined} paylaşabilir misiniz? Yaklaşık bir dönem yeterli — örneğin ${GROUP3_EXAMPLE.tr}.`
+      : `Could you share ${joined}? An approximate period is fine — e.g. ${GROUP3_EXAMPLE.en}.`;
   }
 
   if (status.currentGroup === 2) {
-    const name = context.patientName ? context.patientName.split(" ")[0] : "";
-    const greetingTr = name ? `Teşekkürler ${name}. ` : "";
-    const greetingLang = agencyTurnLocale(locale);
-    const greetingEn = name
-      ? greetingLang === "nl"
-        ? `Dank u, ${name}. `
-        : greetingLang === "sv"
-          ? `Tack, ${name}. `
-          : greetingLang === "de"
-            ? `Danke, ${name}. `
-            : `Thank you, ${name}. `
-      : "";
-    const example = isEn ? GROUP2_EXAMPLE.en : GROUP2_EXAMPLE.tr;
-
-    if (missing.length === 3) {
-      const lang = agencyTurnLocale(locale);
-      if (lang === "nl") {
-        return `${greetingEn}Kunt u uw e-mailadres, telefoonnummer en het land (of de stad) waar u woont delen? Bijvoorbeeld: ${example}.`;
-      }
-      if (lang === "sv") {
-        return `${greetingEn}Kan du dela din e-post, ditt telefonnummer och landet (eller staden) där du bor? Till exempel: ${example}.`;
-      }
-      if (lang === "de") {
-        return `${greetingEn}Können Sie Ihre E-Mail-Adresse, Telefonnummer und das Land (oder die Stadt) nennen, in dem Sie leben? Zum Beispiel: ${example}.`;
-      }
-      return isEn
-        ? `${greetingEn}Could you share your email, phone number and the country (or city) you live in? Natural wording is fine — e.g. ${example}.`
-        : `${greetingTr}E-posta, telefon ve yaşadığınız ülke (veya şehir) bilgisini paylaşabilir misiniz? Nasıl yazarsanız yazın yeterli — isterseniz: ${example}.`;
-    }
-
+    const name = usablePatientFirstName(context);
+    const greeting = intakeThanksGreeting(locale, name, true);
     const lang = agencyTurnLocale(locale);
     const parts: string[] = [];
+    if (missing.includes("patientName")) {
+      parts.push(
+        lang === "tr" ? "adınızı ve soyadınızı"
+          : lang === "nl" ? "uw voornaam en achternaam"
+          : lang === "sv" ? "ditt förnamn och efternamn"
+          : lang === "de" ? "Ihren Vor- und Nachnamen"
+          : "your first and last name"
+      );
+    }
     if (missing.includes("patientEmail")) {
       parts.push(
         lang === "tr" ? "e-posta adresinizi"
@@ -2213,31 +2218,21 @@ export function getGroupIntakePrompt(
           : "your email address"
       );
     }
-    if (missing.includes("patientPhone")) {
-      parts.push(
-        lang === "tr" ? "telefon numaranızı"
-          : lang === "nl" ? "uw telefoonnummer"
-          : lang === "sv" ? "ditt telefonnummer"
-          : lang === "de" ? "Ihre Telefonnummer"
-          : "your phone number"
-      );
-    }
-    if (missing.includes("patientCountry")) {
-      parts.push(
-        lang === "tr" ? "yaşadığınız ülkeyi veya şehri"
-          : lang === "nl" ? "het land of de stad waar u woont"
-          : lang === "sv" ? "landet eller staden där du bor"
-          : lang === "de" ? "das Land oder die Stadt, in der Sie leben"
-          : "the country or city you live in"
-      );
-    }
-    const joined = joinIntakeParts(parts, lang);
-    if (lang === "nl") return `${greetingEn}Kunt u ${joined} delen? Een kort natuurlijk antwoord is genoeg.`;
-    if (lang === "sv") return `${greetingEn}Kan du dela ${joined}? Ett kort naturligt svar räcker.`;
-    if (lang === "de") return `${greetingEn}Können Sie ${joined} teilen? Eine kurze natürliche Antwort reicht.`;
+    const joined = joinIntakeParts(parts.length ? parts : [
+      lang === "tr" ? "adınızı, soyadınızı ve e-posta adresinizi" : "your first name, surname and email",
+    ], lang);
+    const phoneHint =
+      lang === "tr" ? " Telefon isteğe bağlıdır."
+        : lang === "nl" ? " Een telefoonnummer is optioneel."
+        : lang === "sv" ? " Telefonnummer är valfritt."
+        : lang === "de" ? " Eine Telefonnummer ist optional."
+        : " A phone number is optional.";
+    if (lang === "nl") return `${greeting}Voor een offerte heb ik ${joined} nodig.${phoneHint}`;
+    if (lang === "sv") return `${greeting}För en offert behöver jag ${joined}.${phoneHint}`;
+    if (lang === "de") return `${greeting}Für ein Angebot brauche ich ${joined}.${phoneHint}`;
     return lang === "tr"
-      ? `${greetingTr}${joined} paylaşabilir misiniz? Kısa ve doğal bir cevap yeterli.`
-      : `${greetingEn}Could you share ${joined}? A short natural answer is enough.`;
+      ? `${greeting}Teklif için ${joined} paylaşabilir misiniz?${phoneHint}`
+      : `${greeting}For a quote I need ${joined}.${phoneHint}`;
   }
 
   if (status.currentGroup === 3) {

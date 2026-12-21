@@ -181,7 +181,7 @@ export type ConversationPersistMode = "SEQUENTIAL" | "VOICE_SINGLE_BATCH";
 
 type LogConversationParams = Parameters<typeof logConversation>[0];
 
-function classifyTurnFailure(aiReply: string, fallbackReason?: string): ConversationFailureKind | null {
+export function classifyTurnFailure(aiReply: string, fallbackReason?: string): ConversationFailureKind | null {
   const byReason = failureKindForReason(fallbackReason);
   if (byReason) return byReason;
   if (looksLikeTechnicalFallbackReply(aiReply)) return "technical_failure";

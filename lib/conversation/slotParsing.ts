@@ -196,6 +196,13 @@ const NAME_STOP_WORDS = new Set([
   "lütfen", "lutfen", "efendim", "teşekkürler", "tesekkurler", "teşekkür", "tesekkur",
   "the", "and", "my", "is", "am", "name", "phone", "number", "thanks", "thank",
   "mijn", "naam", "heet", "jag", "heter", "namn", "mitt", "ich", "heiße", "heisse", "mein",
+  // Prepositions / language codes / months that leaked into greetings as "in"
+  "in", "on", "at", "to", "from", "for", "with", "into", "over",
+  "nl", "en", "tr", "de", "sv", "uk",
+  "january", "february", "march", "april", "may", "june", "july", "august",
+  "september", "october", "november", "december",
+  "ocak", "şubat", "subat", "mart", "nisan", "mayıs", "mayis", "haziran",
+  "temmuz", "ağustos", "agustos", "eylül", "eylul", "ekim", "kasım", "kasim", "aralık", "aralik",
 ]);
 
 /** Conversational openers stripped before a bare name ("Evet, …", "Tabii ki …"). */
@@ -573,6 +580,17 @@ export function statementClauses(utterance: string): { text: string; hadQuestion
  * Exported so callers that receive a name from a model can reject text such as
  * "implant yaptırmak istiyorum" before storing it as patient information.
  */
+/**
+ * A stored patient name must be a real person name, not a preposition, month,
+ * language code, or other leftover token such as "in" from "in April".
+ */
+export function isPlausiblePatientFullName(value?: string | null): boolean {
+  const text = String(value || "").trim();
+  if (!text || looksLikeRequestPhrase(text)) return false;
+  const parsed = parseFullNameSlot(toSlotInput(text), { allowBare: true });
+  return parsed.status === "filled";
+}
+
 export function looksLikeRequestPhrase(segment: string): boolean {
   if (!segment) return false;
   return segment
@@ -585,9 +603,12 @@ export function looksLikeRequestPhrase(segment: string): boolean {
 /* ── Phone ─────────────────────────────────────────────────────────────── */
 
 function typedPhone(raw: string): string | null {
+  // Mixed answers such as "35. Email …, phone +44 7700 900123" must still yield the number.
+  const embeddedIntl = raw.match(/\+\d[\d\s().-]{7,}\d/);
+  const phoneSource = embeddedIntl ? embeddedIntl[0] : raw;
   // Explicit country code → strict E.164 (accepts +221 / +44 / +49 / +90, rejects invalid).
-  if (/\+\d/.test(raw)) {
-    const intl = normalizeToE164(raw);
+  if (/\+\d/.test(phoneSource)) {
+    const intl = normalizeToE164(phoneSource);
     return intl.ok ? intl.e164 : null;
   }
 

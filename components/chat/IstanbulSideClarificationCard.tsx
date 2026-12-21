@@ -42,19 +42,53 @@ export const IstanbulSideClarificationCard: React.FC<IstanbulSideClarificationCa
   navyColor = "#0F172A",
   borderColor = "#E2E8F0",
 }) => {
-  const isEn = lang.toLowerCase().startsWith("en");
+  const code = lang.toLowerCase().slice(0, 2);
+  const copy = {
+    tr: {
+      singleTitle: "Tedavi Lokasyon Bilgisi",
+      title: "İstanbul Yaka Tercihi",
+      guide: "Sağlık Turizmi Lokasyon Rehberi",
+      singleMessage: "Bu tedavi için anlaşmalı uzman merkezlerimiz İstanbul'un belirli bir yakasında bulunmaktadır. Bu lokasyondaki seçenekleri değerlendirmek ister misiniz?",
+      message: "İstanbul, Avrupa ve Anadolu Yakası olmak üzere iki ana bölgeden oluşur. Ulaşım ve konaklama kolaylığınız için hangi yakayı tercih edersiniz?",
+    },
+    en: {
+      singleTitle: "Location Clarification",
+      title: "Istanbul Side Selection",
+      guide: "Health Tourism Location Guide",
+      singleMessage: "Our specialized partner clinics for this treatment are located on one side of Istanbul. Would you like to proceed with options in this location?",
+      message: "Istanbul is divided into the European Side and the Anatolian Side. Which side do you prefer for your treatment?",
+    },
+    nl: {
+      singleTitle: "Locatieverduidelijking",
+      title: "Keuze van de kant in Istanbul",
+      guide: "Locatiegids voor gezondheidstoerisme",
+      singleMessage: "Onze partnerklinieken voor deze behandeling liggen aan één kant van Istanbul. Wilt u verdergaan met opties op deze locatie?",
+      message: "Istanbul is verdeeld in de Europese en de Anatolische kant. Welke kant heeft uw voorkeur?",
+    },
+    de: {
+      singleTitle: "Standortklärung",
+      title: "Seitenwahl in Istanbul",
+      guide: "Standortleitfaden für Gesundheitstourismus",
+      singleMessage: "Unsere Partnerkliniken für diese Behandlung liegen auf einer Seite Istanbuls. Möchten Sie mit Optionen an diesem Standort fortfahren?",
+      message: "Istanbul ist in die europäische und die anatolische Seite geteilt. Welche Seite bevorzugen Sie?",
+    },
+    sv: {
+      singleTitle: "Platsförtydligande",
+      title: "Val av sida i Istanbul",
+      guide: "Platsguide för hälsoturism",
+      singleMessage: "Våra partnerkliniker för den här behandlingen ligger på en sida av Istanbul. Vill du fortsätta med alternativ på den platsen?",
+      message: "Istanbul är uppdelat i den europeiska och den anatoliska sidan. Vilken sida föredrar du?",
+    },
+  }[code] || {
+    singleTitle: "Location Clarification",
+    title: "Istanbul Side Selection",
+    guide: "Health Tourism Location Guide",
+    singleMessage: "Our specialized partner clinics for this treatment are located on one side of Istanbul. Would you like to proceed with options in this location?",
+    message: "Istanbul is divided into the European Side and the Anatolian Side. Which side do you prefer for your treatment?",
+  };
 
-  const defaultTitle = type === "side_clarification_single"
-    ? (isEn ? "Location Clarification" : "Tedavi Lokasyon Bilgisi")
-    : (isEn ? "Istanbul Side Selection" : "İstanbul Yaka Tercihi");
-
-  const defaultMessage = type === "side_clarification_single"
-    ? (isEn
-        ? "Our specialized partner clinics for this treatment are located on one side of Istanbul. Would you like to proceed with options in this location?"
-        : "Bu tedavi için anlaşmalı uzman merkezlerimiz İstanbul'un belirli bir yakasında bulunmaktadır. Bu lokasyondaki seçenekleri değerlendirmek ister misiniz?")
-    : (isEn
-        ? "Istanbul is divided into the European Side and the Anatolian Side. Which side do you prefer for your treatment?"
-        : "İstanbul, Avrupa ve Anadolu Yakası olmak üzere iki ana bölgeden oluşur. Ulaşım ve konaklama kolaylığınız için hangi yakayı tercih edersiniz?");
+  const defaultTitle = type === "side_clarification_single" ? copy.singleTitle : copy.title;
+  const defaultMessage = type === "side_clarification_single" ? copy.singleMessage : copy.message;
 
   return (
     <div
@@ -91,7 +125,7 @@ export const IstanbulSideClarificationCard: React.FC<IstanbulSideClarificationCa
             {title || defaultTitle}
           </h4>
           <span style={{ fontSize: 11, color: "#64748B" }}>
-            {isEn ? "Health Tourism Location Guide" : "Sağlık Turizmi Lokasyon Rehberi"}
+            {copy.guide}
           </span>
         </div>
       </div>
@@ -226,7 +260,13 @@ export const IstanbulSideClarificationCard: React.FC<IstanbulSideClarificationCa
       {isResolved && (
         <div style={{ marginTop: 10, display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: primaryColor, fontWeight: 600 }}>
           <CheckCircle2 size={13} />
-          <span>{isEn ? "Location selection saved" : "Yaka tercihi kaydedildi"}</span>
+          <span>{
+            code === "tr" ? "Yaka tercihi kaydedildi"
+              : code === "nl" ? "Kantvoorkeur opgeslagen"
+              : code === "de" ? "Seitenwahl gespeichert"
+              : code === "sv" ? "Sidval sparat"
+              : "Location selection saved"
+          }</span>
         </div>
       )}
     </div>

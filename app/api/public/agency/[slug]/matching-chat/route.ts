@@ -10,6 +10,7 @@ import {
   ConversationFeatureFlags,
   ConversationLogger,
   looksLikeRequestPhrase,
+  isPlausiblePatientFullName,
   formatEmergencyResponse
 } from "@/lib/conversation";
 import {
@@ -26,6 +27,8 @@ import {
   getCityDisplayName,
   getTreatmentClarificationPrompt,
   isReadyForClinicMatching,
+  isQuoteContactComplete,
+  isSeeClinicsFirstRequest,
   getClinicMatchingReadyReply,
   getEmptyMatchProcessReply,
   buildEmptyMatchCityEscalation,
@@ -40,14 +43,28 @@ import {
   getAvailableCitiesForTreatment,
 } from "@/lib/agency/feelinhealthyConfig";
 import { clinicMatchingCategories, formatClinicMatchCategoryLabel, formatSubTreatmentLabel } from "@/lib/agency/treatmentTaxonomy";
+import { formatAgencyKnowledgeGapReply } from "@/lib/agency/agencyKnowledgeGapReply";
+import {
+  consentReofferReply,
+  isGeneralAgencyInformationQuestion,
+  looksLikePersonalOrHealthDisclosure,
+  resolveAgencyPatientContact,
+} from "@/lib/agency/consentDeclinePolicy";
+import { buildClinicDoctorMatch } from "@/lib/agency/doctorTreatmentMatch";
 import { resolveAgencyClinicLimit } from "@/lib/agency/agencyClinicLimit";
-import { clinicCardScore } from "@/lib/agency/clinicLocationMatch";
+import {
+  clinicCardScore,
+  clinicSidePreferenceMismatch,
+  sidePreferenceMismatchLabel,
+} from "@/lib/agency/clinicLocationMatch";
 import { guardMatchedPrices } from "@/lib/agency/priceDisplayGuard";
 import { visibleClinicProfileUrl } from "@/lib/agency/profileLink";
 import { isMedicalAdviceQuestion, medicalAdviceHandoffReply } from "@/lib/agency/medicalAdviceGuard";
 import { readPartnerRefFromSearch } from "@/lib/agency/partnerRef";
 import {
   agencyTurnLocale,
+  persistAgencyConversationLanguage,
+  readAgencyConversationLanguage,
   resolveAgencyConversationLocale,
 } from "@/lib/agency/agencyConversationLocale";
 import {
@@ -428,6 +445,18 @@ function scoreClinic(
   };
 }
 
+function clinicCardLocationForPreference(
+  clinic: any,
+  locale: string,
+  city?: string | null,
+  side?: string | null
+): string {
+  const base = formatClinicCardLocation(clinic, locale);
+  if (!clinicSidePreferenceMismatch(clinic, city, side)) return base;
+  const label = sidePreferenceMismatchLabel(clinic, locale);
+  return label ? `${base} · ${label}` : base;
+}
+
 function clinicMatchReason(locale: string): string {
   if (locale === "nl") return "Kliniek die bij uw criteria past";
   if (locale === "sv") return "Klinik som matchar dina kriterier";
@@ -604,14 +633,15 @@ export async function POST(
     }
     resolvedAgencyId = agencyId;
 
+    sessionContext.lastUserMessage = message;
     const conversationLocale = resolveAgencyConversationLocale({
       requestLanguage: requestBody.language,
-      persistedLocale: sessionContext.language,
+      persistedLocale: readAgencyConversationLanguage(sessionContext),
       currentMessage: message,
       history: requestBody.history,
       clinicDefaultLocale: agencyData.defaultLanguage,
     });
-    sessionContext.language = conversationLocale;
+    Object.assign(sessionContext, persistAgencyConversationLanguage(sessionContext, conversationLocale));
 
     const isFeelinHealthyEarly = slug === "feelinhealthy" || agencyData.slug === "feelinhealthy";
     const configuredLimit =
@@ -697,6 +727,16 @@ export async function POST(
           const locale =
             agencyTurnLocale(cardPayload.locale, conversationLocale);
           const quoteCtx = cardResult.sessionContext;
+          if (!isQuoteContactComplete(quoteCtx)) {
+            const quoteIntake = evaluateFeelinHealthyIntake(quoteCtx);
+            return jsonResponse({
+              reply: getGroupIntakePrompt(quoteIntake, quoteCtx, locale),
+              type: "text",
+              sessionContext: quoteCtx,
+              showClinicCards: true,
+              shouldCreateNewLead: false,
+            }, { headers: CORS });
+          }
           const clinicIdsForQuote =
             cardResult.clinicIdsForQuote || getAgencySelectedClinicIds(quoteCtx);
           // Session id is correlation only — consent still verified in persistAgencyQuoteRequest.
@@ -729,6 +769,11 @@ export async function POST(
                   .join("\n")
               : "",
             source: "ai_widget",
+            sourceUrl:
+              requestBody.sourceUrl ||
+              requestBody.originUrl ||
+              req.headers.get("referer") ||
+              undefined,
             partnerRef: (quoteCtx as any).partnerRef || (sessionContext as any).partnerRef || null,
             aiAssisted: true,
           });
@@ -941,6 +986,11 @@ export async function POST(
                 .join("\n")
             : "",
           source: "ai_widget",
+          sourceUrl:
+            requestBody.sourceUrl ||
+            requestBody.originUrl ||
+            req.headers.get("referer") ||
+            undefined,
           partnerRef: (quoteCtx as any).partnerRef || (sessionContext as any).partnerRef || null,
           aiAssisted: true,
         });
@@ -1218,8 +1268,7 @@ export async function POST(
           delete sessionContext.patientAge;
           delete sessionContext.patientGender;
           delete (sessionContext as { medicalNotes?: unknown }).medicalNotes;
-          const contactEmail = agencyData.contactEmail || agencyData.settings?.notificationEmail || null;
-          const whatsapp = agencyData.whatsapp || agencyData.settings?.whatsapp || null;
+          const { contactEmail, whatsapp } = resolveAgencyPatientContact(agencyData);
           const contactLineTr = [
             contactEmail ? `E-posta: ${contactEmail}` : null,
             whatsapp ? `WhatsApp: ${whatsapp}` : null,
@@ -1405,17 +1454,13 @@ export async function POST(
     ) {
       const intakeNow = evaluateFeelinHealthyIntake(ctx);
       if (!intakeNow.group1Complete) {
-        expectedIntakeSlot = "patientName";
+        expectedIntakeSlot = intakeNow.missingFieldsInCurrentGroup.includes("travelDate")
+          ? "travelDate"
+          : "patientName";
       } else if (!intakeNow.group2Complete) {
-        if (intakeNow.missingFieldsInCurrentGroup.includes("patientCountry")) {
-          expectedIntakeSlot = "patientCountry";
-        } else if (intakeNow.missingFieldsInCurrentGroup.includes("patientEmail")) {
-          expectedIntakeSlot = "email";
-        } else if (intakeNow.missingFieldsInCurrentGroup.includes("patientPhone")) {
-          expectedIntakeSlot = "phone";
-        }
-      } else if (!intakeNow.group3Complete) {
-        expectedIntakeSlot = "travelDate";
+        expectedIntakeSlot = intakeNow.missingFieldsInCurrentGroup.includes("patientName")
+          ? "patientName"
+          : "email";
       }
     }
 
@@ -1526,10 +1571,24 @@ export async function POST(
           ).state
         );
       }
-      if (agencySlotsExtracted.extracted.firstName) {
+      if (
+        agencySlotsExtracted.extracted.firstName &&
+        isPlausiblePatientFullName(
+          [agencySlotsExtracted.extracted.firstName, agencySlotsExtracted.extracted.lastName]
+            .filter(Boolean)
+            .join(" ")
+        )
+      ) {
         ctx.firstName = agencySlotsExtracted.extracted.firstName;
       }
-      if (agencySlotsExtracted.extracted.lastName) {
+      if (
+        agencySlotsExtracted.extracted.lastName &&
+        isPlausiblePatientFullName(
+          [agencySlotsExtracted.extracted.firstName || ctx.firstName, agencySlotsExtracted.extracted.lastName]
+            .filter(Boolean)
+            .join(" ")
+        )
+      ) {
         ctx.lastName = agencySlotsExtracted.extracted.lastName;
       }
       if (agencySlotsExtracted.extracted.phone && !ctx.patientPhone) {
@@ -1594,7 +1653,7 @@ export async function POST(
     if (isFeelinHealthy) {
       // Persist city / side from the current (or replayed) treatment request without
       // inventing Istanbul when neither was mentioned.
-      const incomingText = `${finalMessage || message || ""} ${agencySlotsExtracted.extracted.city || ""} ${agencySlotsExtracted.extracted.district || ""}`;
+      const incomingText = `${finalMessage || message || ""} ${ctx.pendingHealthRequest || ""} ${agencySlotsExtracted.extracted.city || ""} ${agencySlotsExtracted.extracted.district || ""}`;
       const sideRes = resolveIstanbulSideFromText(incomingText);
       // Only adopt a newly mentioned city. Never overwrite an explicit selection.
       if (sideRes.city && !ctx.selectedCity) {
@@ -1812,17 +1871,31 @@ export async function POST(
         delete ctx.quoteConsent;
       }
       if (!hasConsent) {
-        const isEn = conversationLocale !== "tr";
         if (sessionDeclined) {
-          return jsonResponse({
-            reply: isEn
-              ? "Since you declined the privacy consent, I cannot process personal or health data. I can only assist with general information."
-              : "Daha önce onay vermediğiniz için kişiselleştirilmiş işlem yapamıyoruz. Genel konularda yardımcı olabilirim.",
-            type: "text",
-            sessionContext: ctx,
-            showClinicCards: false
-          }, { headers: CORS });
-        }
+          const declinedMessage = finalMessage || message || "";
+          const generalQuestion =
+            isGeneralAgencyInformationQuestion(declinedMessage) &&
+            !looksLikePersonalOrHealthDisclosure(declinedMessage, agencySlotsExtracted.extracted);
+          if (!generalQuestion) {
+            const structuredData = getStructuredConsentData(agencyData, conversationLocale);
+            return jsonResponse({
+              reply: consentReofferReply(conversationLocale),
+              type: "consent_request",
+              privacyNoticeUrl: isFeelinHealthy
+                ? "https://www.feelinhealthy.com/kvkk"
+                : structuredData.privacyNoticeUrl || "https://www.feelinhealthy.com/kvkk",
+              privacyNoticeLabel: structuredData.privacyNoticeLabel,
+              consentStructured: {
+                consentTextBeforeLink: structuredData.consentTextBeforeLink,
+                privacyNoticeLabel: structuredData.privacyNoticeLabel,
+                consentTextAfterLink: structuredData.consentTextAfterLink,
+              },
+              consentVersion: privacySettings.version,
+              sessionContext: ctx,
+              showClinicCards: false,
+            }, { headers: CORS });
+          }
+        } else {
 
         // Save original health request — never overwrite with a city/side card action.
         if (!structuredLocationAction) {
@@ -1849,6 +1922,7 @@ export async function POST(
           sessionContext: ctx,
           showClinicCards: false
         }, { headers: CORS });
+        }
       }
     }
 
@@ -1859,8 +1933,8 @@ export async function POST(
         sessionContext: ctx,
         showClinicCards: false,
         handoffAvailable: true,
-        contactEmail: agencyData.contactEmail || null,
-        whatsapp: agencyData.whatsapp || agencyData.settings?.whatsapp || null,
+        contactEmail: resolveAgencyPatientContact(agencyData).contactEmail,
+        whatsapp: resolveAgencyPatientContact(agencyData).whatsapp,
       }, { headers: CORS });
     }
 
@@ -2024,6 +2098,9 @@ export async function POST(
         if (deferMatchingForInformation || postQuoteAssistance) {
           (ctx as any).__informationalDigression = true;
           delete (ctx as any).__forceClinicMatching;
+        }
+        if (turn.kind === "intake_answer") {
+          (ctx as any).__intakeSlotTurn = true;
         }
 
         // Continue phrases clear pause and resume the pending workflow.
@@ -2521,6 +2598,7 @@ export async function POST(
         communicationRules: assistantPolicy.communicationStyle.responseRules,
         forbiddenClaims: assistantPolicy.communicationStyle.forbiddenClaims,
         languageMode: assistantPolicy.languagePolicy.mode,
+        conversationLanguage: conversationLocale,
       });
     } else {
       const requiredNextAction = ctx.workflowPaused
@@ -2533,6 +2611,7 @@ export async function POST(
         clinicContext,
         contextHint,
         requiredNextAction,
+        conversationLanguage: conversationLocale,
       });
     }
 
@@ -2672,7 +2751,7 @@ export async function POST(
         Object.assign(degradedCtx, ensureTreatmentFromPending(degradedCtx));
         const degradedNext = resolveNextConversationAction(degradedCtx, {
           availableClinics: fullAgencyClinics,
-          locale: isTr ? "tr" : "en",
+          locale: conversationLocale,
           isStructuredAction: structuredLocationAction,
           promptContext: degradedCtx,
         });
@@ -2700,7 +2779,7 @@ export async function POST(
             type: "parsed" as const,
             parsed: {
               intent: "clinic_recommendation",
-              language: isTr ? "tr" : "en",
+              language: conversationLocale,
               replyText: "",
               treatmentCategory: degradedCtx.lastTreatmentCategory,
               shouldCreateLead: false,
@@ -2821,7 +2900,8 @@ export async function POST(
     // "cannot verify" message — use the approved pricing follow-up lexicon instead.
     if (relevantKbRecords && relevantKbRecords.length > 0 && 
         (parsed.intent === "clinic_question" || parsed.intent === "pricing_question" || parsed.intent === "doctor_question") &&
-        parsed.replyText && !parsed.replyText.includes("doğrulamıyorum") && !parsed.replyText.includes("erişemediğim")) {
+        parsed.replyText && !parsed.replyText.includes("doğrulamıyorum") && !parsed.replyText.includes("erişemediğim") &&
+        !isSeeClinicsFirstRequest(finalMessage || message)) {
         const { validateGroundedness } = await import("@/lib/services/retrievalService");
         const contextStr = relevantKbRecords.map((k: any) => `## ${k.title}\n${k.content}`).join("\n\n");
         // Groundedness check
@@ -2839,7 +2919,7 @@ export async function POST(
                treatmentHint: parsed.subTreatment || parsed.treatmentCategory || ctx.lastSubTreatment || ctx.lastTreatmentCategory,
              });
            } else {
-             parsed.replyText = "Bu bilgiyi şu anda sistemimizdeki klinik verilerinden güvenilir şekilde doğrulayamıyorum. Yanlış yönlendirmemek için klinik ekibinden teyit edilmesi gerekir.";
+             parsed.replyText = formatAgencyKnowledgeGapReply(conversationLocale);
            }
         }
     }
@@ -2848,7 +2928,7 @@ export async function POST(
     console.log(`[matching-chat] Intent: ${parsed.intent}, Treatment: ${parsed.treatmentCategory}, Sub: ${parsed.subTreatment}, Location: ${parsed.location}, ClinicName: ${parsed.clinicName}`);
 
     const newCtx: SessionContext = mergeFeelinHealthySession(ctx, { ...ctx }) as SessionContext;
-    newCtx.language = conversationLocale;
+    Object.assign(newCtx, persistAgencyConversationLanguage(newCtx, conversationLocale));
     if (parsed.treatmentCategory) newCtx.lastTreatmentCategory = parsed.treatmentCategory;
     if (!newCtx.lastTreatmentCategory) {
       Object.assign(newCtx, ensureTreatmentFromPending(newCtx, finalMessage || message));
@@ -2919,7 +2999,8 @@ export async function POST(
     if (
       parsed.patientName &&
       !isReplayedTreatmentRequest &&
-      !looksLikeRequestPhrase(parsed.patientName)
+      !looksLikeRequestPhrase(parsed.patientName) &&
+      isPlausiblePatientFullName(parsed.patientName)
     ) {
       newCtx.patientName = parsed.patientName;
     }
@@ -3010,15 +3091,19 @@ export async function POST(
       }
       if (!hasConsent) {
         if (sessionDeclined) {
-           return jsonResponse({
-             reply: parsed.language === "tr" 
-               ? "Daha önce onay vermediğiniz için kişiselleştirilmiş işlem yapamıyoruz. Genel konularda yardımcı olabilirim."
-               : "Since you declined the privacy consent, I cannot process personal data. I can only assist with general information.",
-             type: "text",
-             sessionContext: ctx,
-             showClinicCards: false
-           }, { headers: CORS });
-        }
+          const declinedMessage = finalMessage || message || "";
+          const generalQuestion =
+            isGeneralAgencyInformationQuestion(declinedMessage) &&
+            !looksLikePersonalOrHealthDisclosure(declinedMessage, agencySlotsExtracted.extracted);
+          if (!generalQuestion) {
+            return jsonResponse({
+              reply: consentReofferReply(conversationLocale),
+              type: "consent_request",
+              sessionContext: ctx,
+              showClinicCards: false,
+            }, { headers: CORS });
+          }
+        } else {
         
         // Save the original user message so it can be re-processed after consent
         ctx.pendingUserMessage = finalMessage;
@@ -3038,6 +3123,7 @@ export async function POST(
            sessionContext: ctx,
            showClinicCards: false
         }, { headers: CORS });
+        }
       }
     }
 
@@ -3119,7 +3205,9 @@ export async function POST(
           nextAction,
           sessionContext: newCtx,
           locale: currentLang,
-          answerText: parsed.replyText,
+          // Slot answers must produce one deterministic reply in conversationLanguage.
+          // Concatenating the LLM text caused TR+EN / TR+NL duplicate turns.
+          answerText: (ctx as any).__intakeSlotTurn ? null : parsed.replyText,
           quotePreamble: (ctx as any).__quoteFlowPreamble || null,
           appointmentPreamble: (ctx as any).__appointmentFlowPreamble || null,
         });
@@ -3166,13 +3254,14 @@ export async function POST(
         parsed.intent === "pricing_question";
 
       // Pure clinic information Q&A must not force lead qualification mid-conversation.
-      if (!intakeStatus.allGroupsComplete && !clinicFactTurn && !newCtx.intakeInformationOnly) {
-        const groupPrompt =
-          !intakeStatus.group3Complete && intakeStatus.group1Complete && intakeStatus.group2Complete
-            ? currentLang === "tr"
-              ? `Seçiminiz kaydedildi: ${newCtx.selectedClinicName || "klinik"}. Tedavi için planladığınız seyahat tarihini paylaşabilir misiniz? Örnek: "10-19 Eylül".`
-              : `Noted — ${newCtx.selectedClinicName || "your selected clinic"} is confirmed. When are you planning to travel for treatment? For example: "10–19 September".`
-            : getGroupIntakePrompt(intakeStatus, newCtx, currentLang);
+      if (!intakeStatus.group2Complete && !clinicFactTurn && !newCtx.intakeInformationOnly) {
+        const groupPrompt = getGroupIntakePrompt(
+          { ...intakeStatus, currentGroup: 2, missingFieldsInCurrentGroup: intakeStatus.missingFieldsInCurrentGroup.length
+            ? intakeStatus.missingFieldsInCurrentGroup
+            : ["patientName", "patientEmail"] },
+          newCtx,
+          currentLang
+        );
         return jsonResponse({
           reply: groupPrompt,
           type: "text",
@@ -3233,7 +3322,7 @@ export async function POST(
             nextAction: matchNext,
             sessionContext: newCtx,
             locale: currentLang,
-            answerText: parsed.replyText,
+            answerText: (ctx as any).__intakeSlotTurn ? null : parsed.replyText,
             quotePreamble: (ctx as any).__quoteFlowPreamble || null,
             appointmentPreamble: (ctx as any).__appointmentFlowPreamble || null,
           });
@@ -3355,18 +3444,6 @@ export async function POST(
         recommendations = displayedClinics.map((clinic: any) => {
           const { matchedPrices } = scoreClinic(clinic, allPricing, parsed);
           const cDocs = allDoctors.filter(d => d.clinicId === clinic.id);
-          const trLower = (parsed.subTreatment || parsed.treatmentCategory || "").toLowerCase();
-          const relevantDocs = cDocs.filter(d => {
-            if (!trLower) return true;
-            const dStr = [
-              ...(d.treatmentCategories || []),
-              ...(d.subTreatments || []),
-              ...(d.highlightedTreatments || []),
-              ...(d.expertiseAreas || []),
-              d.specialty || ""
-            ].join(" ").toLowerCase();
-            return dStr.includes(trLower);
-          });
 
           return {
             clinicId: clinic.id,
@@ -3377,15 +3454,21 @@ export async function POST(
               parsed.treatmentCategory || getAgencyTreatmentContext(newCtx).category,
               currentLang
             ),
-            location: formatClinicCardLocation(clinic, currentLang),
+            location: clinicCardLocationForPreference(
+              clinic,
+              currentLang,
+              getAgencySelectedCity(newCtx),
+              getAgencyIstanbulSide(newCtx)
+            ),
             rating: clinic.rating || undefined,
             reviews: clinic.reviewCount || undefined,
             matchScore: clinicCardScore({
               clinic,
               category: parsed.treatmentCategory || getAgencyTreatmentContext(newCtx).category,
-              subTreatment: parsed.subTreatment,
+              subTreatment: parsed.subTreatment || getAgencyTreatmentContext(newCtx).subcategory,
               city: getAgencySelectedCity(newCtx),
               side: getAgencyIstanbulSide(newCtx),
+              language: currentLang,
             }),
             matchedPrices: guardMatchedPrices(matchedPrices, { showPriceRange }).map((price) => ({
               ...price,
@@ -3398,25 +3481,11 @@ export async function POST(
             accommodation: clinic.accommodation !== false,
             transfer: clinic.transfer !== false,
             shortDescription: clinic.shortDescription || clinic.overview || "",
-            doctorMatch: {
-              hasRelevantDoctors: (relevantDocs.length > 0 ? relevantDocs : cDocs).length > 0,
-              relevantDoctorCount: relevantDocs.length || cDocs.length,
-              displayedDoctorCount: Math.min(2, relevantDocs.length || cDocs.length),
-              matchBasis: relevantDocs.length > 0 ? "treatment" : "clinic_default",
-              doctors: (relevantDocs.length > 0 ? relevantDocs : cDocs).map(d => ({
-                id: d.id,
-                fullName: resolveDoctorFullName(d),
-                title: d.title || "",
-                specialty: d.specialty || (d.expertiseAreas && d.expertiseAreas.length > 0 ? d.expertiseAreas[0] : ""),
-                languages: d.supportedLanguages || [],
-                photoUrl: d.photoUrl || null,
-                experienceYears: d.experienceYears || null,
-                education: d.education || null,
-                shortBio: d.shortBio || null,
-                treatmentCategories: d.treatmentCategories || [],
-                subTreatments: d.subTreatments || []
-              }))
-            }
+            doctorMatch: buildClinicDoctorMatch({
+              doctors: cDocs,
+              category: parsed.treatmentCategory || getAgencyTreatmentContext(newCtx).category,
+              subTreatment: parsed.subTreatment || getAgencyTreatmentContext(newCtx).subcategory,
+            })
           };
         });
       } else if (!isFeelinHealthy) {
@@ -3445,44 +3514,11 @@ export async function POST(
           accommodation: clinic.accommodation !== false,
           transfer: clinic.transfer !== false,
           shortDescription: clinic.shortDescription || clinic.overview || "",
-          doctorMatch: (() => {
-            // Resolve doctors for this clinic and treatment
-            const cDocs = allDoctors.filter(d => d.clinicId === clinic.id);
-            const relevantDocs = cDocs.filter(d => {
-              if (!parsed.subTreatment && !parsed.treatmentCategory) return true; // if no specific intent, show all
-              const trLower = (parsed.subTreatment || parsed.treatmentCategory || "").toLowerCase();
-              const dStr = [
-                ...(d.treatmentCategories || []),
-                ...(d.subTreatments || []),
-                ...(d.highlightedTreatments || []),
-                ...(d.expertiseAreas || []),
-                d.specialty || ""
-              ].join(" ").toLowerCase();
-              return dStr.includes(trLower);
-            });
-            
-            if (cDocs.length === 0) return { hasRelevantDoctors: false, relevantDoctorCount: 0, displayedDoctorCount: 0, matchBasis: "none", doctors: [] };
-            
-            return {
-              hasRelevantDoctors: relevantDocs.length > 0,
-              relevantDoctorCount: relevantDocs.length || cDocs.length,
-              displayedDoctorCount: Math.min(2, relevantDocs.length || cDocs.length),
-              matchBasis: relevantDocs.length > 0 ? "treatment" : "clinic_default",
-              doctors: (relevantDocs.length > 0 ? relevantDocs : cDocs).map(d => ({
-                id: d.id,
-                fullName: resolveDoctorFullName(d),
-                title: d.title || "",
-                specialty: d.specialty || (d.expertiseAreas && d.expertiseAreas.length > 0 ? d.expertiseAreas[0] : ""),
-                languages: d.supportedLanguages || [],
-                photoUrl: d.photoUrl || null,
-                experienceYears: d.experienceYears || null,
-                education: d.education || null,
-                shortBio: d.shortBio || null,
-                treatmentCategories: d.treatmentCategories || [],
-                subTreatments: d.subTreatments || []
-              }))
-            };
-          })()
+          doctorMatch: buildClinicDoctorMatch({
+            doctors: allDoctors.filter(d => d.clinicId === clinic.id),
+            category: parsed.treatmentCategory,
+            subTreatment: parsed.subTreatment,
+          })
         }));
       }
 
@@ -3628,6 +3664,20 @@ export async function POST(
 
     // --- SHOULD CREATE LEAD (only after clinic matching had its chance) ---
     if (parsed.shouldCreateLead && !leadAlreadyCreated) {
+      if (isFeelinHealthy && !isQuoteContactComplete(newCtx)) {
+        const quoteIntake = evaluateFeelinHealthyIntake(newCtx);
+        return jsonResponse({
+          reply: getGroupIntakePrompt(
+            { ...quoteIntake, currentGroup: 2 },
+            newCtx,
+            conversationLocale
+          ),
+          type: "text",
+          sessionContext: newCtx,
+          showClinicCards: true,
+          shouldCreateNewLead: false,
+        }, { headers: CORS });
+      }
       if (
         isFeelinHealthy &&
         isReadyForClinicMatching(newCtx).ready &&
@@ -3694,6 +3744,11 @@ export async function POST(
             istanbulSide: getAgencyIstanbulSide(newCtx) || undefined,
             travelDate: getAgencyTravelDate(newCtx),
             source: "ai_widget",
+            sourceUrl:
+              requestBody.sourceUrl ||
+              requestBody.originUrl ||
+              req.headers.get("referer") ||
+              undefined,
             partnerRef: (newCtx as any).partnerRef || (sessionContext as any).partnerRef || null,
             aiAssisted: true,
           });
@@ -3851,6 +3906,11 @@ export async function POST(
               istanbulSide: getAgencyIstanbulSide(newCtx) || undefined,
               travelDate: getAgencyTravelDate(newCtx) || undefined,
               source: "ai_widget",
+              sourceUrl:
+                requestBody.sourceUrl ||
+                requestBody.originUrl ||
+                req.headers.get("referer") ||
+                undefined,
             partnerRef: (newCtx as any).partnerRef || (sessionContext as any).partnerRef || null,
             aiAssisted: true,
             });
@@ -3982,15 +4042,21 @@ export async function POST(
               parsed.treatmentCategory || getAgencyTreatmentContext(newCtx).category,
               currentLang
             ),
-            location: formatClinicCardLocation(clinic, currentLang),
+            location: clinicCardLocationForPreference(
+              clinic,
+              currentLang,
+              getAgencySelectedCity(newCtx),
+              getAgencyIstanbulSide(newCtx)
+            ),
             rating: clinic.rating || undefined,
             reviews: clinic.reviewCount || undefined,
             matchScore: clinicCardScore({
               clinic,
               category: parsed.treatmentCategory || getAgencyTreatmentContext(newCtx).category,
-              subTreatment: parsed.subTreatment,
+              subTreatment: parsed.subTreatment || getAgencyTreatmentContext(newCtx).subcategory,
               city: getAgencySelectedCity(newCtx),
               side: getAgencyIstanbulSide(newCtx),
+              language: currentLang,
             }),
             matchedPrices: guardMatchedPrices(matchedPrices, { showPriceRange }).map((price) => ({
               ...price,
@@ -4003,6 +4069,11 @@ export async function POST(
             accommodation: clinic.accommodation !== false,
             transfer: clinic.transfer !== false,
             shortDescription: clinic.shortDescription || clinic.overview || "",
+            doctorMatch: buildClinicDoctorMatch({
+              doctors: (allDoctors || []).filter((d: any) => d.clinicId === clinic.id),
+              category: parsed.treatmentCategory || getAgencyTreatmentContext(newCtx).category,
+              subTreatment: parsed.subTreatment || getAgencyTreatmentContext(newCtx).subcategory,
+            }),
           } as ClinicRecommendation;
         });
         if (recommendations.length > 0) {
@@ -4070,29 +4141,11 @@ export async function POST(
           accommodation: clinic.accommodation !== false,
           transfer: clinic.transfer !== false,
           shortDescription: clinic.shortDescription || "",
-          doctorMatch: (() => {
-            const cDocs = allDoctors.filter(d => d.clinicId === clinic.id);
-            if (cDocs.length === 0) return { hasRelevantDoctors: false, relevantDoctorCount: 0, displayedDoctorCount: 0, matchBasis: "none", doctors: [] };
-            return {
-              hasRelevantDoctors: true,
-              relevantDoctorCount: cDocs.length,
-              displayedDoctorCount: Math.min(2, cDocs.length),
-              matchBasis: "clinic_default",
-              doctors: cDocs.map(d => ({
-                id: d.id,
-                fullName: resolveDoctorFullName(d),
-                title: d.title || "",
-                specialty: d.specialty || (d.expertiseAreas && d.expertiseAreas.length > 0 ? d.expertiseAreas[0] : ""),
-                languages: d.supportedLanguages || [],
-                photoUrl: d.photoUrl || null,
-                experienceYears: d.experienceYears || null,
-                education: d.education || null,
-                shortBio: d.shortBio || null,
-                treatmentCategories: d.treatmentCategories || [],
-                subTreatments: d.subTreatments || []
-              }))
-            };
-          })()
+          doctorMatch: buildClinicDoctorMatch({
+            doctors: allDoctors.filter(d => d.clinicId === clinic.id),
+            category: parsed.treatmentCategory,
+            subTreatment: parsed.subTreatment,
+          })
         };
 
         let clinicReply =
