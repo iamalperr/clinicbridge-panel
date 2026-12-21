@@ -243,7 +243,7 @@ interface ClinicData {
   rating?: number; reviewCount?: number;
   status: string; priority: number;
   showInRecommendations?: boolean;
-  showPriceRange?: boolean; showProfileLink?: boolean;
+  showPriceRange?: boolean;
   shortDescription?: string;
 }
 
